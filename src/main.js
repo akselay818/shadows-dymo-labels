@@ -27,26 +27,30 @@ function parseCsv(text){
  fields.push(field);if(fields.some(v=>v.trim()))rows.push(fields);
  return rows;
 }
-function parseSquareCsv(text){
+function parseInventoryCsv(text){
  const rows=parseCsv(text);
  const clean=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
  // Some Square templates contain instruction rows; locate the real table header.
- const headIndex=rows.findIndex(r=>r.some(v=>clean(v)==='item name')&&r.some(v=>clean(v)==='sku'));
- if(headIndex<0)throw new Error('Could not find Square columns "Item Name" and "SKU". Export Item Library as CSV.');
+ const headIndex=rows.findIndex(r=>{const h=r.map(clean);return (h.includes('title')&&h.includes('isbn'))||(h.includes('item name')&&h.includes('sku'));});
+ if(headIndex<0)throw new Error('Choose an Omnibus report with Title, ISBN and Price columns.');
  const heads=rows[headIndex].map(clean);
  const col=(...names)=>heads.findIndex(h=>names.includes(h));
- const itemCol=col('item name'), skuCol=col('sku'), variationCol=col('variation name');
+ const omnibus=heads.includes('title')&&heads.includes('isbn');
+ const itemCol=col(omnibus?'title':'item name'), skuCol=col(omnibus?'isbn':'sku'), variationCol=col(omnibus?'format':'variation name');
+ const authorCol=omnibus?col('author'):-1;
  const categoryCol=col('category','categories','reporting category');
  // Square exports may contain separate per-location current quantity columns.
- const stockCols=heads.map((h,i)=>({h,i})).filter(x=>/^(current quantity|current stock|quantity on hand)(\s|$)/.test(x.h)).map(x=>x.i);
+ const stockCols=heads.map((h,i)=>({h,i})).filter(x=>/^(current quantity|current stock|quantity on hand|on hand)(\s|$)/.test(x.h)).map(x=>x.i);
  const priceCol=heads.findIndex(h=>h==='price');
  const otherPriceCols=heads.map((h,i)=>({h,i})).filter(x=>/^price\s*[([]/.test(x.h)).map(x=>x.i);
  const priceCols=[priceCol,...otherPriceCols].filter(i=>i>=0);
- if(!priceCols.length)throw new Error('Could not find a Price column in the Square CSV.');
+ if(!priceCols.length)throw new Error('Could not find a Price column in the inventory CSV.');
  const result=[];
  for(const r of rows.slice(headIndex+1)){
   let name=(r[itemCol]||'').trim(), sku=(r[skuCol]||'').trim(), variation=variationCol<0?'':(r[variationCol]||'').trim();
   if(!name)continue;
+  const author=(r[authorCol]||'').trim();
+  if(!variation && /kindle|paperwhite|gen(eration)?\b|inch/i.test(author)) variation=author;
   const priceText=priceCols.map(i=>(r[i]||'').trim()).find(Boolean)||'';
   let amount=priceText.replace(/[$,]/g,'').trim();
   // Square can mark prices as variable; these are not safe to auto-fill.
@@ -54,18 +58,18 @@ function parseSquareCsv(text){
   const quantities=stockCols.map(i=>String(r[i]??'').replace(/,/g,'').trim());
   const knownQuantities=quantities.filter(v=>/^-?\d+(?:\.\d+)?$/.test(v));
   const stock=stockCols.length&&knownQuantities.length===stockCols.length?knownQuantities.reduce((n,v)=>n+Number(v),0):null;
-  result.push({name,sku,variation,price:usable?Number(amount).toFixed(2):'',rawPrice:priceText,category:categoryCol>=0?(r[categoryCol]||'').trim()||'Uncategorized':'Uncategorized',stock});
+  result.push({name,sku,variation,author,omnibus,price:usable?Number(amount).toFixed(2):'',rawPrice:priceText,category:categoryCol>=0?(r[categoryCol]||'').trim()||'Uncategorized':'Uncategorized',stock});
  }
  return result;
 }
 function drawSquareResults(){
  const q=sq.squareSearch.value.trim().toLowerCase();
- visibleSquareRows=squareRows.filter(r=>(r.name+' '+r.variation+' '+r.sku).toLowerCase().includes(q)).slice(0,150);
+ visibleSquareRows=squareRows.filter(r=>(r.name+' '+r.variation+' '+r.sku+' '+r.author).toLowerCase().includes(q)).slice(0,150);
  sq.squareItem.replaceChildren();
  if(!visibleSquareRows.length){let o=document.createElement('option');o.textContent='No matching items';sq.squareItem.add(o);sq.useSquare.disabled=true;return;}
  visibleSquareRows.forEach((r,i)=>{
   const o=document.createElement('option');o.value=String(i);
-  o.textContent=[r.name,r.variation&&r.variation!=='Regular'?(' — '+r.variation):'',r.sku?' · '+r.sku:' · NO SKU',r.price?' · $'+r.price:' · NO PRICE'].join('');
+  o.textContent=[r.name,r.variation&&r.variation!=='Regular'?(' — '+r.variation):'',r.sku?' · '+r.sku:' · NO SKU',r.price?' · $'+r.price:' · NO PRICE', r.stock!==null?' · '+r.stock+' on hand':''].join('');
   sq.squareItem.add(o);
  });
  sq.squareItem.selectedIndex=0;sq.useSquare.disabled=false;
@@ -77,14 +81,14 @@ sq.squareFile.addEventListener('change',async()=>{
  showSquareStatus('Reading '+f.name+'…');
  sq.squareSearch.disabled=true;sq.squareItem.disabled=true;sq.useSquare.disabled=true;
  try{
-  if(f.size>30*1024*1024)throw new Error('CSV is over 30 MB. Export a smaller, filtered Square catalog.');
+  if(f.size>30*1024*1024)throw new Error('CSV is over 30 MB. Export a smaller, filtered inventory report.');
   const csv = await f.text();
   if (version !== importVersion) return;
-  squareRows=parseSquareCsv(csv);
+  squareRows=parseInventoryCsv(csv);
   if(!squareRows.length)throw new Error('No inventory items found in the CSV.');
   sq.squareSearch.value='';sq.squareSearch.disabled=false;sq.squareItem.disabled=false;drawSquareResults();
   initializeBatch();
-  showSquareStatus(`${squareRows.length} Square product variations loaded from ${f.name}. Data stays in this browser tab.`);
+  showSquareStatus(`${squareRows.length} ${squareRows[0].omnibus?'Omnibus':'Square'} items loaded from ${f.name}. Data stays in this browser tab.`);
  }catch(e){if (version !== importVersion) return;visibleSquareRows=[];squareRows=[];sq.squareItem.replaceChildren();initializeBatch();showSquareStatus('Import failed: '+e.message);}
 });
 sq.squareSearch.addEventListener('input',drawSquareResults);
@@ -97,7 +101,7 @@ sq.useSquare.addEventListener('click',()=>{
  els.sku.value=row.sku;els.price.value=row.price;
  render();
  const missing=[!row.sku&&'SKU',!row.price&&'price'].filter(Boolean);
- setStatus(missing.length?`Selected ${row.name}. Square item is missing ${missing.join(' and ')}; enter before printing.`:`Selected ${row.name}. Review the label and print when ready.`);
+ setStatus(missing.length?`Selected ${row.name}. Item is missing ${missing.join(' and ')}; enter before printing.`:`Selected ${row.name}. Review the label and print when ready.`);
 });
 
 let printer = null;
@@ -341,7 +345,7 @@ function filteredBatchIndices(){
  return squareRows.map((row,i)=>({row,i})).filter(({row})=>
   (cat==='*'||row.category===cat) &&
   (!b.stockOnly.checked || (row.stock!==null && row.stock>0)) &&
-  (row.name+' '+row.variation+' '+row.sku).toLowerCase().includes(q)).map(x=>x.i);
+  (row.name+' '+row.variation+' '+row.sku+' '+row.author).toLowerCase().includes(q)).map(x=>x.i);
 }
 function initializeBatch(){
  selections.clear();b.batchSearch.value='';b.stockOnly.checked=false;
@@ -352,7 +356,7 @@ function initializeBatch(){
  }
  const hasStock=squareRows.some(row=>row.stock!==null);
  b.stockOnly.disabled=!hasStock;
- b.batchStockHelp.textContent=hasStock?'Only in stock uses quantities from the imported CSV, not live Square availability. Products without a readable quantity are excluded.':'No recognized current-quantity columns were found in this CSV; in-stock filtering is unavailable.';
+ b.batchStockHelp.textContent=hasStock?'Only in stock uses quantities from the imported CSV. Products without a readable quantity are excluded.':'No usable stock quantities were found in this CSV.';
  b.batchCategory.disabled=b.batchSearch.disabled=b.batchSelect.disabled=b.batchClear.disabled=b.batchApplyCopies.disabled=!squareRows.length;
  renderBatchRows();
 }

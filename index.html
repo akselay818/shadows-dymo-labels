@@ -8,30 +8,30 @@
 <button id="logoTab" aria-pressed="false">Packaging logo · 2 in</button>
 <button id="shippingTab" aria-pressed="false">Shipping label</button>
 </div></header>
-<main><section class="panel" id="rectangleImport"><h2>Import Square inventory (CSV)</h2>
+<main><section class="panel" id="rectangleImport"><h2>Import Omnibus inventory (CSV)</h2>
 <div id="squareImporter">
-<p class="hint">Export your Item Library as CSV from Square, then select it here. The file is read locally in Chrome: no Square password, API token, or inventory updates.</p>
-<label for="squareFile">Square Item Library CSV</label><input id="squareFile" type="file" accept=".csv,text/csv"/>
-<p id="squareStatus" class="hint" role="status" aria-live="polite">No Square inventory loaded yet.</p>
-<label for="squareSearch">Find a product (name, variation, SKU)</label><input id="squareSearch" type="search" placeholder="Search your imported items…" disabled/>
-<label for="squareItem">Matching Square products</label><select id="squareItem" size="6" disabled aria-label="Matching Square products"><option>Import a CSV first</option></select>
+<p class="hint">Choose your Omnibus inventory report. ISBN supplies the barcode, Format supplies the size, and On hand supplies stock. Your file stays in this tab.</p>
+<label for="squareFile">Omnibus inventory CSV</label><input id="squareFile" type="file" accept=".csv,text/csv"/>
+<p id="squareStatus" class="hint" role="status" aria-live="polite">No inventory loaded yet.</p>
+<label for="squareSearch">Find a product (title, author, format, ISBN or SKU)</label><input id="squareSearch" type="search" placeholder="Search your imported items…" disabled/>
+<label for="squareItem">Matching products</label><select id="squareItem" size="6" disabled aria-label="Matching products"><option>Import a CSV first</option></select>
 <button id="useSquare" type="button" class="outline" disabled>Use selected product on label</button>
-<p class="hint" id="rectangleHint">Selecting an item fills in the name, price, and SKU. Nothing is sent back to Square. Variations remain separate; missing prices or SKUs must be filled in manually before printing.</p>
+<p class="hint" id="rectangleHint">Selecting an item fills in the name, price, and SKU. Each format stays separate. Enter any missing prices or SKUs before printing.</p>
 </div></section><section class="panel"><h2>Product details</h2><label for="name">Product name</label><input id="name" maxlength="100" value="Floral Kindle Case"/>
 <div class="twocol"><div><label for="price">Price ($)</label><input id="price" type="number" min="0" step="0.01" value="25.00"/></div><div><label for="qty">Copies</label><input id="qty" type="number" min="1" max="20" step="1" value="1"/></div></div>
-<label for="sku">SKU / barcode value</label><input id="sku" maxlength="32" value="CASE-FLORAL-01"/><p class="hint">Prints a real Code 128 barcode that encodes your exact SKU. Use the SKU stored in Square for scanner lookup.</p>
+<label for="sku">SKU / barcode value</label><input id="sku" maxlength="32" value="CASE-FLORAL-01"/><p class="hint">Prints a real Code 128 barcode that encodes your exact SKU. Use the exact ISBN or SKU from Omnibus.</p>
 <label class="check"><input id="brand" type="checkbox" checked/> Show bookstore name</label>
 <div class="buttons"><button id="connect" type="button">Connect DYMO 550</button><button id="print" class="accent" type="button" disabled>Print label</button></div>
 <p id="status" role="status" aria-live="polite">Generating preview…</p><p class="hint">Your product information stays in this browser tab. This app doesn't send inventory data to a server.</p></section>
 <section class="panel batch-panel"><h2>Batch print by category</h2>
-<p class="hint">Import your Square CSV above. Choose a category, select items, set copies per product, then print the queue. Items with missing SKUs or fixed prices are excluded automatically.</p>
-<label for="batchCategory">Square category</label><select id="batchCategory" disabled><option value="">Import Square inventory first</option></select>
-<label for="batchSearch">Filter products in this category</label><input id="batchSearch" type="search" placeholder="Search name, variation, SKU…" disabled/>
-<label class="check"><input id="stockOnly" type="checkbox" disabled/> Only in stock (if Square export contains stock quantities)</label>
+<p class="hint">Import your Omnibus CSV above. Choose a category, select items, set copies per product, then print the queue. Items missing a SKU or a fixed price are excluded automatically.</p>
+<label for="batchCategory">Category</label><select id="batchCategory" disabled><option value="">Import Omnibus inventory first</option></select>
+<label for="batchSearch">Filter products in this category</label><input id="batchSearch" type="search" placeholder="Search title, author, format, ISBN or SKU…" disabled/>
+<label class="check"><input id="stockOnly" type="checkbox" disabled/> Only in stock</label>
 <p id="batchStockHelp" class="hint">In-stock filtering becomes available when quantity columns are detected.</p>
 <div class="buttons"><button id="batchSelect" type="button" class="outline" disabled>Select all filtered</button><button id="batchClear" type="button" class="outline" disabled>Clear selection</button></div>
 <div class="twocol"><div><label for="batchCopies">Copies for selected items</label><input id="batchCopies" type="number" min="1" max="20" value="1"/></div><div style="align-self:end"><button id="batchApplyCopies" type="button" class="outline" disabled>Apply copies</button></div></div>
-<div class="batch-scroll"><table class="batch-table"><thead><tr><th>Select</th><th>Product / SKU</th><th>Price</th><th>Copies</th></tr></thead><tbody id="batchRows"><tr><td colspan="4">Import Square inventory to begin.</td></tr></tbody></table></div>
+<div class="batch-scroll"><table class="batch-table"><thead><tr><th>Select</th><th>Product / SKU</th><th>Price</th><th>Copies</th></tr></thead><tbody id="batchRows"><tr><td colspan="4">Import Omnibus inventory to begin.</td></tr></tbody></table></div>
 <p id="batchSummary" class="hint" role="status">0 products selected · 0 labels</p>
 <div class="buttons"><button id="batchPrint" type="button" class="accent" disabled>Print selected labels</button><button id="batchStop" type="button" class="outline" disabled>Stop after current label</button></div>
 <p id="batchStatus" role="status" aria-live="polite">Connect DYMO 550 in Product details before batch printing.</p>
@@ -85,7 +85,7 @@
   <section class="panel" id="circleFields">
     <h2 id="formatTitle">Round label</h2>
     <details id="labelImport" open>
-      <summary>Import Square inventory (CSV)</summary>
+      <summary>Import Omnibus inventory (CSV)</summary>
       <div id="productImport"></div>
     </details>
     <p id="importFeedback" role="status"></p>
@@ -356,9 +356,9 @@
     if (!/^[\x20-\x7E]+$/.test(sku)) throw Error('Use letters, numbers or standard keyboard symbols for the SKU.');
     const bars = document.createElement('canvas');
     JsBarcode(bars,sku,{format:'CODE128',width:2,height:62,margin:0,displayValue:false});
-    if (bars.width + 40 > 436) throw Error('Use a shorter SKU to keep the barcode scannable on a round label.');
-    pen.drawImage(bars,(600-bars.width)/2,384);
-    drawLine(sku,474,20,342);
+    if (bars.width + 40 > 536) throw Error('This barcode needs a wider label. Use the rectangle format.');
+    pen.drawImage(bars,(600-bars.width)/2,328);
+    drawLine(sku,482,20,342);
   }
 
   function drawCircle() {
@@ -378,7 +378,7 @@
     drawLine(top,124,24,350);
     if (top) pen.fillRect(250,158,100,3);
     drawTitle(title,sku ? 246 : 300,sku ? 144 : 244);
-    drawLine(bottom,sku ? 348 : 462,40,sku ? 434 : 360);
+    drawLine(bottom,sku ? 433 : 462,40,sku ? 434 : 360);
     if (sku) drawBarcode(sku);
     canvas.setAttribute('aria-label',[top,title,bottom,sku].filter(Boolean).join(' · '));
   }
