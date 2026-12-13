@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw';
 
@@ -107,25 +107,44 @@ async function refresh() {
     if (original.width !== 1200 || original.height !== 1800) throw Error('Export a 4 × 6 inch label at actual size.');
     showSheet(original,'Original label');
     // Use PDF points. Extend the lower edge without moving any postal content.
-    const width = extended ? 76 : 60;
-    const height = width * logo.height/logo.width;
-    const x = extended ? (box.width-width)/2 : position === 'left' ? 15 : box.width-width-15;
-    const y = extended ? -(72+height)/2 : 9;
-    if (extended) {
-      page.setMediaBox(box.x,box.y-72,box.width,box.height+72);
-      page.setCropBox(box.x,box.y-72,box.width,box.height+72);
-    } else {
-      // Check the logo footprint plus a 1/8 inch buffer on all sides.
-      const dots = 300/72;
+    const dots = 300/72;
+    function logoArea(width) {
+      const height = width * logo.height/logo.width;
+      if (extended) return {x:(box.width-width)/2, y:-(72+height)/2, width, height};
+      return {x:position === 'left' ? 15 : box.width-width-15, y:14, width, height};
+    }
+    function isClear({x,y,width,height}) {
+      // Leave a 1/8 inch buffer around the logo and exclude the outside frame.
       const region = original.getContext('2d').getImageData(
         Math.floor((x-9)*dots),Math.floor((box.height-height-y-9)*dots),
         Math.ceil((width+18)*dots),Math.ceil((height+18)*dots));
-      if (region.data.some(value => value < 245)) {
-        throw Error('This area contains print. Try the other corner or use 4 × 7 inch stock.');
-      }
+      return region.data.every(value => value >= 245);
+    }
+    let area = extended ? logoArea(76) : [94,76,60].map(logoArea).find(isClear);
+    // A low horizontal imprint fits the shallow footer on some USPS formats.
+    if (!area) {
+      const compact = {x:position === 'left' ? 15 : box.width-213, y:9, width:198, height:25, compact:true};
+      if (isClear(compact)) area = compact;
+    }
+    if (!area) throw Error('This area contains print. Try the other corner or use 4 × 7 inch stock.');
+    const {x,y,width,height} = area;
+    if (extended) {
+      page.setMediaBox(box.x,box.y-72,box.width,box.height+72);
+      page.setCropBox(box.x,box.y-72,box.width,box.height+72);
     }
     const image = await doc.embedPng(logo.toDataURL());
-    page.drawImage(image,{x:box.x+x,y:box.y+y,width,height});
+    page.drawImage(image,{x:box.x+x,y:box.y+y,width:area.compact ? height*logo.width/logo.height : width,height});
+    if (area.compact) {
+      const color = byId('shippingInk').value === 'color';
+      const title = await doc.embedFont(StandardFonts.TimesRomanBold);
+      const sub = await doc.embedFont(StandardFonts.HelveticaBold);
+      const line = (text,font,size,offset,ink) => page.drawText(text,{
+        font,size,x:box.x+x+117-font.widthOfTextAtSize(text,size)/2,
+        y:box.y+y+offset,color:color?ink:rgb(0,0,0)
+      });
+      line('Shadows & Sweethearts',title,14,12,rgb(.10,.18,.26));
+      line('THRILLER & ROMANCE BOOKSHOP',sub,7,2,rgb(.49,.13,.16));
+    }
     const result = await doc.save();
     const sheet = await raster(result);
     if (current !== revision) return;

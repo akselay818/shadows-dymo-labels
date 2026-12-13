@@ -149,7 +149,7 @@
 <main id="shippingEditor" hidden>
   <section class="panel">
     <h2>Brand a shipping label</h2>
-    <label for="postage">Purchased USPS label · 4 × 6 inch PDF</label>
+    <label for="postage">Purchased shipping label · 4 × 6 inch PDF</label>
     <input type="file" id="postage" accept=".pdf,application/pdf">
     <p class="hint">Choose one portrait label without a receipt. Your PDF stays in this browser tab.</p>
     <label for="placement">Logo placement</label>
@@ -160,7 +160,7 @@
     </select>
     <label for="shippingInk">Print style</label>
     <select id="shippingInk"><option value="thermal">Black &amp; white · Thermal</option><option value="color">Original colors</option></select>
-    <label class="check" id="confirmArea"><input type="checkbox" id="approvedArea">My shipping provider allows a logo in this bottom area, clear of postal markings and barcode margins.</label>
+    <label class="check" id="confirmArea"><input type="checkbox" id="approvedArea">My shipping provider allows a logo in this bottom area, clear of carrier markings and barcode margins.</label>
     <p id="shippingStatus" role="status">Choose a PDF to preview the full shipping label.</p>
     <div class="buttons">
       <button id="saveShipping" class="accent" disabled>Download branded PDF</button>
@@ -254,7 +254,7 @@
     }
     byId('rollInfo').textContent = {
       sleeve:'1 × 1¼ in · 300 dpi · Browser printing',
-      shipping:'USPS · Purchased label PDF · Local processing',
+      shipping:'Purchased label PDF · Local processing',
       logo:'2-inch packaging sticker · 300 dpi · Browser printing',
       circle:'2-inch round · 300 dpi · Browser printing',
       rectangle:'DYMO LabelWriter 550 · genuine roll 30336 · 1 × 2⅛ in'
