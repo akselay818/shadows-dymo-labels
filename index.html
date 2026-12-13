@@ -5,6 +5,7 @@
 <button id="rectangleTab" aria-pressed="true">Rectangle · 30336</button>
 <button id="circleTab" aria-pressed="false">Round · 2 in</button>
 <button id="sleeveTab" aria-pressed="false">Sleeve tag · 1 × 1¼ in</button>
+<button id="logoTab" aria-pressed="false">Packaging logo · 2 in</button>
 </div></header>
 <main><section class="panel"><h2>Import Square inventory (CSV)</h2>
 <p class="hint">Export your Item Library as CSV from Square, then select it here. The file is read locally in Chrome: no Square password, API token, or inventory updates.</p>
@@ -53,7 +54,7 @@
   [hidden] {display:none!important}
   #circleEditor {display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
   #circleEditor .label-wrap {padding:25px;background:#f5f2ea}
-  #circleArt {width:100%;max-width:360px;margin:auto;border-radius:50%}
+  #circleArt, #logoArt {width:100%;max-width:360px;margin:auto;border-radius:50%}
   #circleEditor button.outline {margin:0}
   #circleEditor input[type=checkbox] {accent-color:#325e43}
   #circleError {color:#7d2128;font-weight:600}
@@ -77,6 +78,14 @@
   <section class="panel" id="circleFields">
     <h2 id="formatTitle">Round label</h2>
     <button type="button" class="outline" id="copyProduct">Copy product name, price &amp; SKU</button>
+    <div id="logoInputs" hidden>
+      <label for="logoInk">Print style</label>
+      <select id="logoInk">
+        <option value="thermal">Black &amp; white · Thermal</option>
+        <option value="color">Original colors</option>
+      </select>
+      <p class="hint">Center the sticker on your package seal. Select the number of copies in the print dialog.</p>
+    </div>
     <div id="roundInputs">
     <label for="circleTop">Top line</label>
     <input id="circleTop" maxlength="48" value="SHADOWS &amp; SWEETHEARTS">
@@ -105,7 +114,7 @@
   </section>
   <section class="panel" id="circlePreview">
     <h2 id="formatPreview">2-inch preview</h2>
-    <div class="label-wrap"><canvas id="circleArt" width="600" height="600" aria-label="2-inch round label"></canvas><canvas id="sleeveArt" hidden width="300" height="375" aria-label="Sleeve tag"></canvas></div>
+    <div class="label-wrap"><canvas id="circleArt" width="600" height="600" aria-label="2-inch round label"></canvas><canvas id="logoArt" hidden width="600" height="600" aria-label="Shadows &amp; Sweethearts packaging sticker"></canvas><canvas id="sleeveArt" hidden width="300" height="375" aria-label="Sleeve tag"></canvas></div>
     <p role="alert" id="circleError"></p>
     <div class="buttons">
       <button class="accent" id="circlePrint">Print round label</button>
@@ -118,6 +127,7 @@
 </main>
 <script type="module">
   import JsBarcode from 'jsbarcode';
+  import logoUrl from './src/packaging.webp?inline';
 
   const byId = id => document.getElementById(id);
   const rectangle = document.querySelector('main:not(#circleEditor)');
@@ -128,29 +138,72 @@
 
   const tag = byId('sleeveArt');
   let sleeve = false;
+  let packaging = false;
+  const logoCanvas = byId('logoArt');
+  const logo = new Image();
+  logo.onload = logo.onerror = () => {
+    if (packaging) drawLabel();
+  };
+  logo.src = logoUrl;
+
+  function drawLogo() {
+    if (!logo.complete) throw Error('Loading the logo…');
+    if (!logo.naturalWidth) throw Error('Unable to load the logo. Refresh the page to retry.');
+    const context = logoCanvas.getContext('2d', {willReadFrequently:true});
+    context.clearRect(0,0,600,600);
+    context.fillStyle = 'white';
+    context.beginPath();
+    context.arc(300,300,300,0,Math.PI*2);
+    context.fill();
+    const width = 478;
+    const height = Math.round(width * logo.naturalHeight / logo.naturalWidth);
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(logo,(600-width)/2,(600-height)/2,width,height);
+    if (byId('logoInk').value === 'thermal') {
+      const image = context.getImageData(0,0,600,600);
+      const pixels = image.data;
+      for (let i=0; i<pixels.length; i+=4) {
+        const brightness = 0.299*pixels[i] + 0.587*pixels[i+1] + 0.114*pixels[i+2];
+        const ink = brightness < 137 ? 0 : 255;
+        pixels[i] = pixels[i+1] = pixels[i+2] = ink;
+      }
+      context.putImageData(image,0,0);
+    }
+  }
+
+  function activeCanvas() {
+    if (packaging) return logoCanvas;
+    return sleeve ? tag : canvas;
+  }
 
   function selectFormat(format) {
     const round = format === 'circle';
     sleeve = format === 'sleeve';
-    rectangle.hidden = round || sleeve;
+    packaging = format === 'logo';
+    const circular = round || packaging;
+    rectangle.hidden = circular || sleeve;
     circle.hidden = !rectangle.hidden;
-    document.body.classList.toggle('round', round);
+    document.body.classList.toggle('round', circular);
     document.body.classList.toggle('sleeve', sleeve);
-    byId('circlePage').media = round ? 'print' : 'not all';
+    byId('circlePage').media = circular ? 'print' : 'not all';
     byId('sleevePage').media = sleeve ? 'print' : 'not all';
-    for (const key of ['rectangle','circle','sleeve']) {
+    for (const key of ['rectangle','circle','sleeve','logo']) {
       byId(key+'Tab').setAttribute('aria-pressed', String(key === format));
     }
     byId('rollInfo').textContent = {
       sleeve:'1 × 1¼ in · 300 dpi · Browser printing',
+      logo:'2-inch packaging sticker · 300 dpi · Browser printing',
       circle:'2-inch round · 300 dpi · Browser printing',
       rectangle:'DYMO LabelWriter 550 · genuine roll 30336 · 1 × 2⅛ in'
     }[format];
-    canvas.hidden = byId('roundInputs').hidden = byId('roundGuide').hidden = !round;
+    canvas.hidden = byId('roundInputs').hidden = !round;
+    byId('roundGuide').hidden = !circular;
+    byId('copyProduct').hidden = packaging;
+    logoCanvas.hidden = byId('logoInputs').hidden = !packaging;
     tag.hidden = byId('sleeveInputs').hidden = byId('sleeveGuide').hidden = !sleeve;
-    byId('formatTitle').textContent = sleeve ? 'Sleeve hang tag' : 'Round label';
+    byId('formatTitle').textContent = {sleeve:'Sleeve hang tag', circle:'Round label', logo:'Packaging logo'}[format] || '';
     byId('formatPreview').textContent = sleeve ? '1 × 1¼ inch preview' : '2-inch preview';
-    byId('circlePrint').textContent = sleeve ? 'Print sleeve tag' : 'Print round label';
+    byId('circlePrint').textContent = {sleeve:'Print sleeve tag', circle:'Print round label', logo:'Print logo sticker'}[format] || '';
     if (rectangle.hidden) drawLabel();
   }
 
@@ -264,11 +317,12 @@
   function drawLabel() {
     byId('circleError').textContent = '';
     try {
-      if (sleeve) drawSleeve();
+      if (packaging) drawLogo();
+      else if (sleeve) drawSleeve();
       else drawCircle();
     } catch (error) {
       byId('circleError').textContent = error.message;
-      const active = sleeve ? tag : canvas;
+      const active = activeCanvas();
       active.getContext('2d').resetTransform();
       active.getContext('2d').clearRect(0,0,active.width,active.height);
     }
@@ -278,7 +332,7 @@
     return !invalid;
   }
 
-  for (const key of ['rectangle','circle','sleeve']) {
+  for (const key of ['rectangle','circle','sleeve','logo']) {
     byId(key+'Tab').onclick = () => selectFormat(key);
   }
   byId('circleFields').oninput = drawLabel;
@@ -317,7 +371,8 @@
     if (!drawLabel()) return;
     const link = document.createElement('a');
     link.download = sleeve ? 'sleeve-tag-1x1.25.png' : 'shadows-sweethearts-2-inch-round.png';
-    link.href = URL.createObjectURL(await labelPng(sleeve ? tag : canvas));
+    if (packaging) link.download = 'shadows-sweethearts-packaging-2-inch.png';
+    link.href = URL.createObjectURL(await labelPng(activeCanvas()));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   };
