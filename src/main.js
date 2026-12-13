@@ -70,22 +70,29 @@ function drawSquareResults(){
  });
  sq.squareItem.selectedIndex=0;sq.useSquare.disabled=false;
 }
+let importVersion = 0;
 sq.squareFile.addEventListener('change',async()=>{
  const f=sq.squareFile.files?.[0];if(!f)return;
+ const version = ++importVersion;
+ showSquareStatus('Reading '+f.name+'…');
  sq.squareSearch.disabled=true;sq.squareItem.disabled=true;sq.useSquare.disabled=true;
  try{
   if(f.size>30*1024*1024)throw new Error('CSV is over 30 MB. Export a smaller, filtered Square catalog.');
-  squareRows=parseSquareCsv(await f.text());
+  const csv = await f.text();
+  if (version !== importVersion) return;
+  squareRows=parseSquareCsv(csv);
   if(!squareRows.length)throw new Error('No inventory items found in the CSV.');
   sq.squareSearch.value='';sq.squareSearch.disabled=false;sq.squareItem.disabled=false;drawSquareResults();
   initializeBatch();
   showSquareStatus(`${squareRows.length} Square product variations loaded from ${f.name}. Data stays in this browser tab.`);
- }catch(e){squareRows=[];sq.squareItem.replaceChildren();initializeBatch();showSquareStatus('Import failed: '+e.message);}
+ }catch(e){if (version !== importVersion) return;visibleSquareRows=[];squareRows=[];sq.squareItem.replaceChildren();initializeBatch();showSquareStatus('Import failed: '+e.message);}
 });
 sq.squareSearch.addEventListener('input',drawSquareResults);
 sq.squareItem.addEventListener('change',()=>{sq.useSquare.disabled=sq.squareItem.selectedIndex<0;});
 sq.useSquare.addEventListener('click',()=>{
- const row=visibleSquareRows[Number(sq.squareItem.value)];if(!row)return;
+ const row=visibleSquareRows[sq.squareItem.selectedIndex];if(!row)return;
+ const selection = new CustomEvent('square-product', {bubbles:true, cancelable:true, detail:row});
+ if (!sq.useSquare.dispatchEvent(selection)) return;
  els.name.value=row.variation&&row.variation.toLowerCase()!=='regular'?`${row.name} — ${row.variation}`:row.name;
  els.sku.value=row.sku;els.price.value=row.price;
  render();

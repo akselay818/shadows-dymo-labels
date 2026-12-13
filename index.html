@@ -7,15 +7,16 @@
 <button id="sleeveTab" aria-pressed="false">Sleeve tag · 1 × 1¼ in</button>
 <button id="logoTab" aria-pressed="false">Packaging logo · 2 in</button>
 </div></header>
-<main><section class="panel"><h2>Import Square inventory (CSV)</h2>
+<main><section class="panel" id="rectangleImport"><h2>Import Square inventory (CSV)</h2>
+<div id="squareImporter">
 <p class="hint">Export your Item Library as CSV from Square, then select it here. The file is read locally in Chrome: no Square password, API token, or inventory updates.</p>
 <label for="squareFile">Square Item Library CSV</label><input id="squareFile" type="file" accept=".csv,text/csv"/>
 <p id="squareStatus" class="hint" role="status" aria-live="polite">No Square inventory loaded yet.</p>
 <label for="squareSearch">Find a product (name, variation, SKU)</label><input id="squareSearch" type="search" placeholder="Search your imported items…" disabled/>
 <label for="squareItem">Matching Square products</label><select id="squareItem" size="6" disabled aria-label="Matching Square products"><option>Import a CSV first</option></select>
 <button id="useSquare" type="button" class="outline" disabled>Use selected product on label</button>
-<p class="hint">Selecting an item fills in the name, price, and SKU. Nothing is sent back to Square. Variations remain separate; missing prices or SKUs must be filled in manually before printing.</p>
-</section><section class="panel"><h2>Product details</h2><label for="name">Product name</label><input id="name" maxlength="100" value="Floral Kindle Case"/>
+<p class="hint" id="rectangleHint">Selecting an item fills in the name, price, and SKU. Nothing is sent back to Square. Variations remain separate; missing prices or SKUs must be filled in manually before printing.</p>
+</div></section><section class="panel"><h2>Product details</h2><label for="name">Product name</label><input id="name" maxlength="100" value="Floral Kindle Case"/>
 <div class="twocol"><div><label for="price">Price ($)</label><input id="price" type="number" min="0" step="0.01" value="25.00"/></div><div><label for="qty">Copies</label><input id="qty" type="number" min="1" max="20" step="1" value="1"/></div></div>
 <label for="sku">SKU / barcode value</label><input id="sku" maxlength="32" value="CASE-FLORAL-01"/><p class="hint">Prints a real Code 128 barcode that encodes your exact SKU. Use the SKU stored in Square for scanner lookup.</p>
 <label class="check"><input id="brand" type="checkbox" checked/> Show bookstore name</label>
@@ -49,6 +50,11 @@
 <div id="labelPreview" class="label-wrap" tabindex="0" aria-label="Label preview, scroll horizontally in full-size mode"><canvas id="labelCanvas" width="638" height="295" aria-label="Current label preview"></canvas></div><button id="png" type="button" class="outline">Save PNG preview</button><p class="hint">Use genuine DYMO 30336 labels. The printer's NFC roll identification can override software settings; if the loaded roll differs, printing is blocked when the driver reports the mismatch.</p></section></main>
 <style>
   #formats {display:flex; gap:6px; margin:18px 0 0; flex-wrap:wrap}
+  #squareItem {width:100%;max-width:100%;margin-bottom:8px}
+  #labelImport {margin-bottom:18px;border-bottom:1px solid #e5decb;padding-bottom:14px}
+  #labelImport summary {cursor:pointer;font-size:15px;font-weight:700;color:#7d2128}
+  #importFeedback {font-size:14px;color:#325e43}
+  #importFeedback:empty {display:none}
   #formats button {background:white;color:#1a2d42;border-color:#cbbd99}
   #formats button[aria-pressed=true] {background:#1a2d42;color:white;border-color:#1a2d42}
   [hidden] {display:none!important}
@@ -77,7 +83,12 @@
 <main id="circleEditor" hidden>
   <section class="panel" id="circleFields">
     <h2 id="formatTitle">Round label</h2>
-    <button type="button" class="outline" id="copyProduct">Copy product name, price &amp; SKU</button>
+    <details id="labelImport" open>
+      <summary>Import Square inventory (CSV)</summary>
+      <div id="productImport"></div>
+    </details>
+    <p id="importFeedback" role="status"></p>
+    <button type="button" class="outline" id="copyProduct">Copy from rectangle label</button>
     <div id="logoInputs" hidden>
       <label for="logoInk">Print style</label>
       <select id="logoInk">
@@ -199,6 +210,12 @@
     canvas.hidden = byId('roundInputs').hidden = !round;
     byId('roundGuide').hidden = !circular;
     byId('copyProduct').hidden = packaging;
+    byId('labelImport').hidden = packaging;
+    byId('importFeedback').textContent = '';
+    const productTab = round || sleeve;
+    byId('rectangleHint').hidden = productTab;
+    // Move the existing controls so the file, filter and selection travel together.
+    byId(productTab ? 'productImport' : 'rectangleImport').append(byId('squareImporter'));
     logoCanvas.hidden = byId('logoInputs').hidden = !packaging;
     tag.hidden = byId('sleeveInputs').hidden = byId('sleeveGuide').hidden = !sleeve;
     byId('formatTitle').textContent = {sleeve:'Sleeve hang tag', circle:'Round label', logo:'Packaging logo'}[format] || '';
@@ -335,8 +352,32 @@
   for (const key of ['rectangle','circle','sleeve','logo']) {
     byId(key+'Tab').onclick = () => selectFormat(key);
   }
-  byId('circleFields').oninput = drawLabel;
+  byId('productImport').addEventListener('square-product', event => {
+    const {name, variation, price, sku} = event.detail;
+    const detail = variation.toLowerCase() === 'regular' ? '' : variation;
+    if (sleeve) {
+      byId('sleeveName').value = name;
+      byId('sleeveDetail').value = detail;
+      byId('sleevePrice').value = price;
+      byId('sleeveSku').value = sku;
+    } else {
+      byId('circleTitle').value = name;
+      byId('circleBottom').value = [detail, price && '$'+price].filter(Boolean).join(' · ');
+      byId('circleSku').value = sku;
+    }
+    event.preventDefault();
+    const missing = [!price && 'price', !sku && 'SKU'].filter(Boolean);
+    byId('importFeedback').textContent = 'Loaded ' + [name,detail].filter(Boolean).join(' — ') +
+      (missing.length ? '. Missing ' + missing.join(' and ') + '.' : '.');
+    drawLabel();
+  });
+  byId('circleFields').oninput = event => {
+    if (byId('labelImport').contains(event.target)) return;
+    byId('importFeedback').textContent = '';
+    drawLabel();
+  };
   byId('copyProduct').onclick = () => {
+    byId('importFeedback').textContent = '';
     if (sleeve) {
       byId('sleeveName').value = text('name');
       byId('sleeveDetail').value = '';
