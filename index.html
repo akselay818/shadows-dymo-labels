@@ -6,6 +6,7 @@
 <button id="circleTab" aria-pressed="false">Round · 2 in</button>
 <button id="sleeveTab" aria-pressed="false">Sleeve tag · 1 × 1¼ in</button>
 <button id="logoTab" aria-pressed="false">Packaging logo · 2 in</button>
+<button id="shippingTab" aria-pressed="false">Shipping label</button>
 </div></header>
 <main><section class="panel" id="rectangleImport"><h2>Import Square inventory (CSV)</h2>
 <div id="squareImporter">
@@ -136,6 +137,46 @@
     <p class="hint">Direct DYMO USB printing is available for 30336 labels only.</p>
   </section>
 </main>
+<style>
+  #shippingEditor select {width:100%;padding:10px;background:white;color:inherit;border:1px solid #c5c9cc;border-radius:7px;font:inherit}
+  #shippingEditor canvas {margin:auto;max-width:380px}
+  #shippingEditor .check {align-items:flex-start}
+  #shippingEditor button.outline {margin:0}
+  #shippingStatus {font-size:14px;color:#325e43}
+  #shippingStatus.problem {color:#7d2128}
+  @media print {body.shipping #app {display:none}}
+</style>
+<main id="shippingEditor" hidden>
+  <section class="panel">
+    <h2>Brand a shipping label</h2>
+    <label for="postage">Purchased USPS label · 4 × 6 inch PDF</label>
+    <input type="file" id="postage" accept=".pdf,application/pdf">
+    <p class="hint">Choose one portrait label without a receipt. Your PDF stays in this browser tab.</p>
+    <label for="placement">Logo placement</label>
+    <select id="placement">
+      <option value="left">4 × 6 in · Lower left</option>
+      <option value="right">4 × 6 in · Lower right</option>
+      <option value="extended">4 × 7 in · Extra inch below postage</option>
+    </select>
+    <label for="shippingInk">Print style</label>
+    <select id="shippingInk"><option value="thermal">Black &amp; white · Thermal</option><option value="color">Original colors</option></select>
+    <label class="check" id="confirmArea"><input type="checkbox" id="approvedArea">My shipping provider allows a logo in this bottom area, clear of postal markings and barcode margins.</label>
+    <p id="shippingStatus" role="status">Choose a PDF to preview the full shipping label.</p>
+    <div class="buttons">
+      <button id="saveShipping" class="accent" disabled>Download branded PDF</button>
+      <button id="clearShipping" class="outline">Clear label</button>
+    </div>
+    <p class="hint">Print the downloaded PDF at actual size on matching stock. Use the 4 × 7 option when the original label needs all six inches.</p>
+  </section>
+  <section class="panel">
+    <h2 id="shippingHeading">Logo preview</h2>
+    <div class="label-wrap">
+      <canvas id="shippingLogo" width="722" height="532" aria-label="Shadows and Sweethearts shipping logo"></canvas>
+      <canvas id="shippingPreview" hidden aria-label="Branded shipping label preview"></canvas>
+    </div>
+    <button class="outline" style="margin-top:15px" id="saveShippingLogo">Save logo for carrier upload</button>
+  </section>
+</main>
 <script type="module">
   import JsBarcode from 'jsbarcode';
   import logoUrl from './src/packaging.webp?inline';
@@ -187,22 +228,33 @@
     return sleeve ? tag : canvas;
   }
 
+  let shippingModule;
   function selectFormat(format) {
+    const shipping = format === 'shipping';
+    byId('shippingEditor').hidden = !shipping;
+    document.body.classList.toggle('shipping',shipping);
+    if (shipping && !shippingModule) {
+      shippingModule = import('./src/shipping.js').then(module => module.startShipping(logo)).catch(() => {
+        shippingModule = null;
+        byId('shippingStatus').textContent = 'Could not load the PDF tools. Reload and try again.';
+      });
+    }
     const round = format === 'circle';
     sleeve = format === 'sleeve';
     packaging = format === 'logo';
     const circular = round || packaging;
-    rectangle.hidden = circular || sleeve;
-    circle.hidden = !rectangle.hidden;
+    rectangle.hidden = circular || sleeve || shipping;
+    circle.hidden = !circular && !sleeve;
     document.body.classList.toggle('round', circular);
     document.body.classList.toggle('sleeve', sleeve);
     byId('circlePage').media = circular ? 'print' : 'not all';
     byId('sleevePage').media = sleeve ? 'print' : 'not all';
-    for (const key of ['rectangle','circle','sleeve','logo']) {
+    for (const key of ['rectangle','circle','sleeve','logo','shipping']) {
       byId(key+'Tab').setAttribute('aria-pressed', String(key === format));
     }
     byId('rollInfo').textContent = {
       sleeve:'1 × 1¼ in · 300 dpi · Browser printing',
+      shipping:'USPS · Purchased label PDF · Local processing',
       logo:'2-inch packaging sticker · 300 dpi · Browser printing',
       circle:'2-inch round · 300 dpi · Browser printing',
       rectangle:'DYMO LabelWriter 550 · genuine roll 30336 · 1 × 2⅛ in'
@@ -221,7 +273,7 @@
     byId('formatTitle').textContent = {sleeve:'Sleeve hang tag', circle:'Round label', logo:'Packaging logo'}[format] || '';
     byId('formatPreview').textContent = sleeve ? '1 × 1¼ inch preview' : '2-inch preview';
     byId('circlePrint').textContent = {sleeve:'Print sleeve tag', circle:'Print round label', logo:'Print logo sticker'}[format] || '';
-    if (rectangle.hidden) drawLabel();
+    if (!circle.hidden) drawLabel();
   }
 
   function drawSleeve() {
@@ -349,7 +401,7 @@
     return !invalid;
   }
 
-  for (const key of ['rectangle','circle','sleeve','logo']) {
+  for (const key of ['rectangle','circle','sleeve','logo','shipping']) {
     byId(key+'Tab').onclick = () => selectFormat(key);
   }
   byId('productImport').addEventListener('square-product', event => {

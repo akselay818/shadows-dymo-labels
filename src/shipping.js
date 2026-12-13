@@ -1,0 +1,155 @@
+import { PDFDocument } from 'pdf-lib';
+import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
+import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw';
+
+GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([workerSource], {type:'text/javascript'}));
+const byId = id => document.getElementById(id);
+const fileInput = byId('postage');
+const placement = byId('placement');
+const approved = byId('approvedArea');
+const logo = byId('shippingLogo');
+const preview = byId('shippingPreview');
+const save = byId('saveShipping');
+let revision = 0;
+let output;
+let artwork;
+
+function status(message, problem = false) {
+  byId('shippingStatus').textContent = message;
+  byId('shippingStatus').classList.toggle('problem',problem);
+}
+
+function download(blob, name) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href),30000);
+}
+
+function renderLogo() {
+  const ctx = logo.getContext('2d',{willReadFrequently:true});
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0,0,logo.width,logo.height);
+  ctx.drawImage(artwork,0,0,logo.width,logo.height);
+  if (byId('shippingInk').value === 'color') return;
+  const image = ctx.getImageData(0,0,logo.width,logo.height);
+  const data = image.data;
+  for (let i=0;i<data.length;i+=4) {
+    const ink = 0.299*data[i]+0.587*data[i+1]+0.114*data[i+2] < 137 ? 0 : 255;
+    data[i] = data[i+1] = data[i+2] = ink;
+  }
+  ctx.putImageData(image,0,0);
+}
+
+async function raster(bytes) {
+  const task = getDocument({data:bytes.slice(),isEvalSupported:false,stopAtErrors:true});
+  try {
+    const doc = await task.promise;
+    const page = await doc.getPage(1);
+    const viewport = page.getViewport({scale:300/72});
+    if (viewport.width>1202 || viewport.height>2102) throw Error('Check the paper size.');
+    const sheet = document.createElement('canvas');
+    sheet.width = Math.round(viewport.width);
+    sheet.height = Math.round(viewport.height);
+    await page.render({canvasContext:sheet.getContext('2d'),viewport}).promise;
+    return sheet;
+  } finally {
+    await task.destroy();
+  }
+}
+
+function showSheet(sheet, heading) {
+  preview.width = sheet.width;
+  preview.height = sheet.height;
+  preview.getContext('2d').drawImage(sheet,0,0);
+  preview.hidden = false;
+  logo.hidden = true;
+  byId('shippingHeading').textContent = heading;
+}
+
+function updateSave() {
+  save.disabled = !output || (placement.value !== 'extended' && !approved.checked);
+}
+
+async function refresh() {
+  const current = ++revision;
+  output = null;
+  approved.checked = false;
+  updateSave();
+  preview.hidden = true;
+  preview.width = 0;
+  logo.hidden = false;
+  byId('shippingHeading').textContent = 'Logo preview';
+  const position = placement.value;
+  const extended = position === 'extended';
+  byId('confirmArea').hidden = extended;
+  const file = fileInput.files[0];
+  status('Preparing preview…');
+  try {
+    await artwork.decode();
+    if (current !== revision) return;
+    renderLogo();
+    if (!file) return status('Choose a PDF to preview the full shipping label.');
+    if (file.size > 15*1024*1024) throw Error('Choose a PDF smaller than 15 MB.');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const doc = await PDFDocument.load(bytes,{updateMetadata:false});
+    if (doc.getPageCount() !== 1) throw Error('Export a single label per PDF.');
+    const page = doc.getPage(0);
+    const box = page.getMediaBox();
+    const crop = page.getCropBox();
+    if (page.getRotation().angle || Math.abs(box.width-288)>0.25 || Math.abs(box.height-432)>0.25 ||
+        Object.keys(box).some(key=>box[key]!==crop[key]) || page.node.Annots()?.size()) {
+      throw Error('Choose an uncropped 4 × 6 inch portrait PDF without rotation.');
+    }
+    const original = await raster(bytes);
+    if (current !== revision) return;
+    if (original.width !== 1200 || original.height !== 1800) throw Error('Export a 4 × 6 inch label at actual size.');
+    showSheet(original,'Original label');
+    // Use PDF points. Extend the lower edge without moving any postal content.
+    const width = extended ? 76 : 60;
+    const height = width * logo.height/logo.width;
+    const x = extended ? (box.width-width)/2 : position === 'left' ? 15 : box.width-width-15;
+    const y = extended ? -(72+height)/2 : 9;
+    if (extended) {
+      page.setMediaBox(box.x,box.y-72,box.width,box.height+72);
+      page.setCropBox(box.x,box.y-72,box.width,box.height+72);
+    } else {
+      // Check the logo footprint plus a 1/8 inch buffer on all sides.
+      const dots = 300/72;
+      const region = original.getContext('2d').getImageData(
+        Math.floor((x-9)*dots),Math.floor((box.height-height-y-9)*dots),
+        Math.ceil((width+18)*dots),Math.ceil((height+18)*dots));
+      if (region.data.some(value => value < 245)) {
+        throw Error('This area contains print. Try the other corner or use 4 × 7 inch stock.');
+      }
+    }
+    const image = await doc.embedPng(logo.toDataURL());
+    page.drawImage(image,{x:box.x+x,y:box.y+y,width,height});
+    const result = await doc.save();
+    const sheet = await raster(result);
+    if (current !== revision) return;
+    showSheet(sheet,extended?'4 × 7 inch preview':'4 × 6 inch preview');
+    output = new Blob([result],{type:'application/pdf'});
+    status(extended?'The logo sits below the original 4 × 6 label. Print on 4 × 7 stock.':
+      'Review the logo placement and confirm your provider permits this area before downloading.');
+    updateSave();
+  } catch (error) {
+    if (current === revision) status(error.message || 'Choose an unlocked shipping label PDF.',true);
+  }
+}
+
+export function startShipping(image) {
+  artwork = image;
+  fileInput.onchange = placement.onchange = byId('shippingInk').onchange = refresh;
+  approved.onchange = updateSave;
+  byId('clearShipping').onclick = () => {
+    fileInput.value = '';
+    refresh();
+  };
+  save.onclick = () => {
+    if (output && !save.disabled) download(output,placement.value==='extended'?'shipping-4x7.pdf':'shipping-4x6.pdf');
+  };
+  byId('saveShippingLogo').onclick = () => logo.toBlob(blob=>download(blob,'shadows-sweethearts-shipping-logo.png'));
+  refresh();
+}
