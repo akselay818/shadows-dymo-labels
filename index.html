@@ -4,6 +4,7 @@
 <header><div class="eyebrow">SHADOWS & SWEETHEARTS · BOOKSTORE</div><h1>Product label maker</h1><p id="rollInfo">DYMO LabelWriter 550 · genuine roll 30336 · 1 × 2⅛ in</p><div id="formats" role="group" aria-label="Label format">
 <button id="rectangleTab" aria-pressed="true">Rectangle · 30336</button>
 <button id="circleTab" aria-pressed="false">Round · 2 in</button>
+<button id="sleeveTab" aria-pressed="false">Sleeve tag · 1 × 1¼ in</button>
 </div></header>
 <main><section class="panel"><h2>Import Square inventory (CSV)</h2>
 <p class="hint">Export your Item Library as CSV from Square, then select it here. The file is read locally in Chrome: no Square password, API token, or inventory updates.</p>
@@ -57,20 +58,26 @@
   #circleEditor input[type=checkbox] {accent-color:#325e43}
   #circleError {color:#7d2128;font-weight:600}
   @media(max-width:770px){#circleEditor {grid-template-columns:1fr}}
+  body.sleeve {--print-width:1in;--print-height:1.25in}
+  body.round {--print-width:2in;--print-height:2in}
+  #sleeveArt {width:100%;max-width:240px;margin:auto}
   @media print {
-    body.round,body.round #app,body.round #circleEditor,body.round #circlePreview,body.round .label-wrap {
+    body:is(.round,.sleeve),body:is(.round,.sleeve) #app,body:is(.round,.sleeve) #circleEditor,body:is(.round,.sleeve) #circlePreview,body:is(.round,.sleeve) #circleEditor .label-wrap {
       display:block;margin:0;padding:0;border:0;box-shadow:none;background:white;overflow:visible;
-      width:2in;height:2in;max-width:none
+      width:var(--print-width);height:var(--print-height);max-width:none
     }
-    body.round header,body.round footer,body.round #circleFields,body.round #circlePreview > :not(.label-wrap) {display:none}
-    body.round #circleArt {width:2in;height:2in;box-shadow:none;max-width:none}
+    body:is(.round,.sleeve) header,body:is(.round,.sleeve) footer,body:is(.round,.sleeve) #circleFields,body:is(.round,.sleeve) #circlePreview > :not(.label-wrap) {display:none}
+    body.sleeve #sleeveArt {image-rendering:pixelated}
+    body:is(.round,.sleeve) #circleEditor canvas {width:var(--print-width);height:var(--print-height);box-shadow:none;max-width:none}
   }
 </style>
+<style id="sleevePage" media="not all">@page {size:1in 1.25in;margin:0}</style>
 <style id="circlePage" media="not all">@page {size:2in 2in;margin:0}</style>
 <main id="circleEditor" hidden>
   <section class="panel" id="circleFields">
-    <h2>Round label</h2>
+    <h2 id="formatTitle">Round label</h2>
     <button type="button" class="outline" id="copyProduct">Copy product name, price &amp; SKU</button>
+    <div id="roundInputs">
     <label for="circleTop">Top line</label>
     <input id="circleTop" maxlength="48" value="SHADOWS &amp; SWEETHEARTS">
     <label for="circleTitle">Main text</label>
@@ -81,16 +88,31 @@
     <input type="range" id="circleSize" min="24" max="96" value="64">
     <label for="circleSku">SKU for Code 128 barcode (optional)</label>
     <input id="circleSku" maxlength="32" placeholder="Leave blank for a text-only label">
+    </div>
+    <div id="sleeveInputs" hidden>
+      <label for="sleeveName">Product name</label>
+      <input id="sleeveName" maxlength="100" value="Book Sleeve">
+      <label for="sleeveDetail">Size or design (optional)</label>
+      <input id="sleeveDetail" maxlength="48" placeholder="e.g. Medium · Floral">
+      <label for="sleevePrice">Price ($)</label>
+      <input id="sleevePrice" type="number" min="0" max="999999" step="0.01" placeholder="Enter price">
+      <label for="sleeveSku">SKU for Code 128 barcode (optional)</label>
+      <input id="sleeveSku" maxlength="32" placeholder="Leave blank for a price-only tag">
+      <label for="tagResolution">Printer resolution</label>
+      <select id="tagResolution"><option value="300">300 dpi</option><option value="203">203 dpi</option></select>
+      <label class="check"><input type="checkbox" id="sleeveBrand" checked> Show bookstore name</label>
+    </div>
   </section>
   <section class="panel" id="circlePreview">
-    <h2>2-inch preview</h2>
-    <div class="label-wrap"><canvas id="circleArt" width="600" height="600" aria-label="2-inch round label"></canvas></div>
+    <h2 id="formatPreview">2-inch preview</h2>
+    <div class="label-wrap"><canvas id="circleArt" width="600" height="600" aria-label="2-inch round label"></canvas><canvas id="sleeveArt" hidden width="300" height="375" aria-label="Sleeve tag"></canvas></div>
     <p role="alert" id="circleError"></p>
     <div class="buttons">
       <button class="accent" id="circlePrint">Print round label</button>
       <button class="outline" id="circleSave">Save PNG</button>
     </div>
-    <p class="hint">Choose a printer that supports your round roll. Set paper to 2 × 2 inches, scale to 100%, margins to none and headers off. Choose copies in the print dialog. Test one before printing a batch.</p>
+    <p class="hint" id="sleeveGuide" hidden>Choose your thermal printer and 1 × 1¼ inch paper (25.4 × 31.75 mm), portrait, 100% scale, zero margins and no headers. Print one test sticker and check the fit below the string hole before making copies.</p>
+    <p id="roundGuide" class="hint">Choose a printer that supports your round roll. Set paper to 2 × 2 inches, scale to 100%, margins to none and headers off. Choose copies in the print dialog. Test one before printing a batch.</p>
     <p class="hint">Direct DYMO USB printing is available for 30336 labels only.</p>
   </section>
 </main>
@@ -104,49 +126,108 @@
   const pen = canvas.getContext('2d');
   const text = id => byId(id).value.trim();
 
-  function selectFormat(round) {
-    rectangle.hidden = round;
-    circle.hidden = !round;
+  const tag = byId('sleeveArt');
+  let sleeve = false;
+
+  function selectFormat(format) {
+    const round = format === 'circle';
+    sleeve = format === 'sleeve';
+    rectangle.hidden = round || sleeve;
+    circle.hidden = !rectangle.hidden;
     document.body.classList.toggle('round', round);
+    document.body.classList.toggle('sleeve', sleeve);
     byId('circlePage').media = round ? 'print' : 'not all';
-    byId('rectangleTab').setAttribute('aria-pressed', String(!round));
-    byId('circleTab').setAttribute('aria-pressed', String(round));
-    byId('rollInfo').textContent = round
-      ? '2-inch round · 300 dpi · Browser printing'
-      : 'DYMO LabelWriter 550 · genuine roll 30336 · 1 × 2⅛ in';
-    if (round) drawCircle();
-  }
-
-  function drawLine(value, y, size, width) {
-    pen.font = 'bold ' + size + 'px Arial';
-    while (pen.measureText(value).width > width && size > 16) {
-      size--;
-      pen.font = 'bold ' + size + 'px Arial';
+    byId('sleevePage').media = sleeve ? 'print' : 'not all';
+    for (const key of ['rectangle','circle','sleeve']) {
+      byId(key+'Tab').setAttribute('aria-pressed', String(key === format));
     }
-    if (pen.measureText(value).width > width) throw Error('Shorten the line “' + value + '” to fit.');
-    pen.fillText(value, 300, y);
+    byId('rollInfo').textContent = {
+      sleeve:'1 × 1¼ in · 300 dpi · Browser printing',
+      circle:'2-inch round · 300 dpi · Browser printing',
+      rectangle:'DYMO LabelWriter 550 · genuine roll 30336 · 1 × 2⅛ in'
+    }[format];
+    canvas.hidden = byId('roundInputs').hidden = byId('roundGuide').hidden = !round;
+    tag.hidden = byId('sleeveInputs').hidden = byId('sleeveGuide').hidden = !sleeve;
+    byId('formatTitle').textContent = sleeve ? 'Sleeve hang tag' : 'Round label';
+    byId('formatPreview').textContent = sleeve ? '1 × 1¼ inch preview' : '2-inch preview';
+    byId('circlePrint').textContent = sleeve ? 'Print sleeve tag' : 'Print round label';
+    if (rectangle.hidden) drawLabel();
   }
 
-  function drawTitle(value, center, height) {
-    for (let size = Number(byId('circleSize').value); size >= 20; size--) {
-      pen.font = 'bold ' + size + 'px Georgia, serif';
+  function drawSleeve() {
+    const name = text('sleeveName');
+    const detail = text('sleeveDetail');
+    const sku = text('sleeveSku');
+    const price = text('sleevePrice');
+    const branded = byId('sleeveBrand').checked;
+    const dpi = Number(byId('tagResolution').value);
+    byId('rollInfo').textContent = '1 × 1¼ in · ' + dpi + ' dpi · Browser printing';
+    tag.width = dpi;
+    tag.height = Math.round(dpi * 1.25);
+    const context = tag.getContext('2d');
+    context.scale(tag.width/300,tag.height/375);
+    context.fillStyle = 'white';
+    context.fillRect(0,0,300,375);
+    context.fillStyle = 'black';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    if (!name) throw Error('Enter a product name.');
+    if (!byId('sleevePrice').validity.valid) throw Error('Enter a valid price with up to two decimal places.');
+    if (branded) {
+      drawLine('SHADOWS & SWEETHEARTS',34,18,264,context);
+      context.fillRect(124,55,52,2);
+    }
+    const start = branded ? 68 : 18;
+    const end = sku ? 244 : 352;
+    const titleEnd = end - (detail ? 36 : 0) - (price ? 74 : 0);
+    drawTitle(name,(start+titleEnd)/2,titleEnd-start,context,262,46);
+    if (detail) drawLine(detail,titleEnd+18,25,262,context);
+    if (price) drawLine('$'+Number(price).toFixed(2),end-35,60,262,context);
+    if (sku) {
+      if (!/^[\x20-\x7E]+$/.test(sku)) throw Error('Use standard keyboard characters for the SKU.');
+      const bars = document.createElement('canvas');
+      const moduleDots = dpi === 203 ? 1 : 2;
+      JsBarcode(bars,sku,{format:'CODE128',width:moduleDots,height:Math.round(66*dpi/300),margin:0,displayValue:false});
+      if (bars.width+20*moduleDots > dpi) throw Error('This barcode is too wide for a 1-inch label. Clear the SKU for a text-only tag or use the rectangle format.');
+      context.save();
+      context.resetTransform();
+      context.drawImage(bars,Math.floor((dpi-bars.width)/2),Math.round(254*dpi/300));
+      context.restore();
+      drawLine(sku,342,19,260,context);
+    }
+    tag.setAttribute('aria-label',[name,detail,price,sku].filter(Boolean).join(' · '));
+  }
+
+  function drawLine(value, y, size, width, context=pen) {
+    context.font = 'bold ' + size + 'px Arial';
+    while (context.measureText(value).width > width && size > 16) {
+      size--;
+      context.font = 'bold ' + size + 'px Arial';
+    }
+    if (context.measureText(value).width > width) throw Error('Shorten the line “' + value + '” to fit.');
+    context.fillText(value, (context === pen ? 300 : 150), y);
+  }
+
+  function drawTitle(value, center, height, context=pen, width=444, maxSize=Number(byId('circleSize').value)) {
+    for (let size = maxSize; size >= 18; size--) {
+      context.font = 'bold ' + size + 'px Georgia, serif';
       const lines = [];
       let line = '';
       for (const word of value.split(/\s+/)) {
         const next = line ? line + ' ' + word : word;
-        if (line && pen.measureText(next).width > 444) {
+        if (line && context.measureText(next).width > width) {
           lines.push(line);
           line = word;
         } else line = next;
       }
       lines.push(line);
       const step = size * 1.12;
-      if (step * lines.length > height || lines.some(item => pen.measureText(item).width > 444)) continue;
-      lines.forEach((item,i) => pen.fillText(item,300,center + (i - (lines.length-1)/2)*step));
-      byId('circleSizeValue').textContent = size + (size < Number(byId('circleSize').value) ? ' (auto-fit)' : '');
+      if (step * lines.length > height || lines.some(item => context.measureText(item).width > width)) continue;
+      lines.forEach((item,i) => context.fillText(item,(context === pen ? 300 : 150),center + (i - (lines.length-1)/2)*step));
+      if (!sleeve) byId('circleSizeValue').textContent = size + (size < Number(byId('circleSize').value) ? ' (auto-fit)' : '');
       return;
     }
-    throw Error('Shorten the main text or add spaces to fit the circle.');
+    throw Error('Shorten the main text or add spaces to fit the label.');
   }
 
   function drawBarcode(sku) {
@@ -159,7 +240,6 @@
   }
 
   function drawCircle() {
-    byId('circleError').textContent = '';
     pen.clearRect(0,0,600,600);
     pen.fillStyle = '#fff';
     pen.beginPath();
@@ -168,21 +248,29 @@
     pen.fillStyle = '#000';
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
+    const sku = text('circleSku');
+    const top = text('circleTop');
+    const bottom = text('circleBottom');
+    const title = text('circleTitle');
+    if (!title && !top && !bottom && !sku) throw Error('Enter text or a barcode to print.');
+    drawLine(top,124,24,350);
+    if (top) pen.fillRect(250,158,100,3);
+    drawTitle(title,sku ? 246 : 300,sku ? 144 : 244);
+    drawLine(bottom,sku ? 348 : 462,40,sku ? 434 : 360);
+    if (sku) drawBarcode(sku);
+    canvas.setAttribute('aria-label',[top,title,bottom,sku].filter(Boolean).join(' · '));
+  }
+
+  function drawLabel() {
+    byId('circleError').textContent = '';
     try {
-      const sku = text('circleSku');
-      const top = text('circleTop');
-      const bottom = text('circleBottom');
-      const title = text('circleTitle');
-      if (!title && !top && !bottom && !sku) throw Error('Enter text or a barcode to print.');
-      drawLine(top,124,24,350);
-      if (top) pen.fillRect(250,158,100,3);
-      drawTitle(title,sku ? 246 : 300,sku ? 144 : 244);
-      drawLine(bottom,sku ? 348 : 462,40,sku ? 434 : 360);
-      if (sku) drawBarcode(sku);
-      canvas.setAttribute('aria-label',[top,title,bottom,sku].filter(Boolean).join(' · '));
+      if (sleeve) drawSleeve();
+      else drawCircle();
     } catch (error) {
       byId('circleError').textContent = error.message;
-      pen.clearRect(0,0,600,600);
+      const active = sleeve ? tag : canvas;
+      active.getContext('2d').resetTransform();
+      active.getContext('2d').clearRect(0,0,active.width,active.height);
     }
     const invalid = Boolean(byId('circleError').textContent);
     byId('circlePrint').disabled = invalid;
@@ -190,37 +278,46 @@
     return !invalid;
   }
 
-  byId('circleTab').onclick = () => selectFormat(true);
-  byId('rectangleTab').onclick = () => selectFormat(false);
-  byId('circleFields').oninput = drawCircle;
+  for (const key of ['rectangle','circle','sleeve']) {
+    byId(key+'Tab').onclick = () => selectFormat(key);
+  }
+  byId('circleFields').oninput = drawLabel;
   byId('copyProduct').onclick = () => {
+    if (sleeve) {
+      byId('sleeveName').value = text('name');
+      byId('sleeveDetail').value = '';
+      byId('sleevePrice').value = text('price');
+      byId('sleeveSku').value = text('sku');
+      drawLabel();
+      return;
+    }
     byId('circleTitle').value = text('name');
     byId('circleBottom').value = text('price') ? '$' + Number(text('price')).toFixed(2) : '';
     byId('circleSku').value = text('sku');
-    drawCircle();
+    drawLabel();
   };
-  byId('circlePrint').onclick = () => { if (drawCircle()) window.print(); };
-  // Canvas defaults to 96 dpi. Store the intended 2-inch print size in PNG metadata.
-  async function roundPng() {
-    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+  byId('circlePrint').onclick = () => { if (drawLabel()) window.print(); };
+  // Canvas defaults to 96 dpi. Store the intended print size in PNG metadata.
+  async function labelPng(source) {
+    const png = await new Promise(resolve => source.toBlob(resolve, 'image/png'));
     const bytes = new Uint8Array(await png.arrayBuffer());
     const view = new DataView(bytes.buffer);
     const parts = [bytes.slice(0,8)];
-    const density300dpi = new Uint8Array([0, 0, 0, 9, 112, 72, 89, 115, 0, 0, 46, 35, 0, 0, 46, 35, 1, 120, 165, 63, 118]);
+    const density = source.width === 203 ? new Uint8Array([0, 0, 0, 9, 112, 72, 89, 115, 0, 0, 31, 56, 0, 0, 31, 56, 1, 147, 63, 39, 245]) : new Uint8Array([0, 0, 0, 9, 112, 72, 89, 115, 0, 0, 46, 35, 0, 0, 46, 35, 1, 120, 165, 63, 118]);
     for (let offset = 8; offset < bytes.length;) {
       const end = offset + view.getUint32(offset) + 12;
       const type = String.fromCharCode(...bytes.slice(offset+4,offset+8));
       if (type !== 'pHYs') parts.push(bytes.slice(offset,end));
-      if (type === 'IHDR') parts.push(density300dpi);
+      if (type === 'IHDR') parts.push(density);
       offset = end;
     }
     return new Blob(parts,{type:'image/png'});
   }
   byId('circleSave').onclick = async () => {
-    if (!drawCircle()) return;
+    if (!drawLabel()) return;
     const link = document.createElement('a');
-    link.download = 'shadows-sweethearts-2-inch-round.png';
-    link.href = URL.createObjectURL(await roundPng());
+    link.download = sleeve ? 'sleeve-tag-1x1.25.png' : 'shadows-sweethearts-2-inch-round.png';
+    link.href = URL.createObjectURL(await labelPng(sleeve ? tag : canvas));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   };
