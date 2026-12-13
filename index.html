@@ -1,7 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="theme-color" content="#c2a460"/><title>Shadows & Sweethearts · Label Maker</title></head>
 <body><div id="app">
-<header><div class="eyebrow">SHADOWS & SWEETHEARTS · BOOKSTORE</div><h1>Product label maker</h1><p>DYMO LabelWriter 550 · genuine roll 30336 · 1 × 2⅛ in</p></header>
+<header><div class="eyebrow">SHADOWS & SWEETHEARTS · BOOKSTORE</div><h1>Product label maker</h1><p id="rollInfo">DYMO LabelWriter 550 · genuine roll 30336 · 1 × 2⅛ in</p><div id="formats" role="group" aria-label="Label format">
+<button id="rectangleTab" aria-pressed="true">Rectangle · 30336</button>
+<button id="circleTab" aria-pressed="false">Round · 2 in</button>
+</div></header>
 <main><section class="panel"><h2>Import Square inventory (CSV)</h2>
 <p class="hint">Export your Item Library as CSV from Square, then select it here. The file is read locally in Chrome: no Square password, API token, or inventory updates.</p>
 <label for="squareFile">Square Item Library CSV</label><input id="squareFile" type="file" accept=".csv,text/csv"/>
@@ -42,5 +45,185 @@
 <p id="barcodeFit" class="hint" role="status"></p>
 <label class="check"><input type="checkbox" id="fullSizePreview"/> Show full bitmap size</label>
 <div id="labelPreview" class="label-wrap" tabindex="0" aria-label="Label preview, scroll horizontally in full-size mode"><canvas id="labelCanvas" width="638" height="295" aria-label="Current label preview"></canvas></div><button id="png" type="button" class="outline">Save PNG preview</button><p class="hint">Use genuine DYMO 30336 labels. The printer's NFC roll identification can override software settings; if the loaded roll differs, printing is blocked when the driver reports the mismatch.</p></section></main>
+<style>
+  #formats {display:flex; gap:6px; margin:18px 0 0; flex-wrap:wrap}
+  #formats button {background:white;color:#1a2d42;border-color:#cbbd99}
+  #formats button[aria-pressed=true] {background:#1a2d42;color:white;border-color:#1a2d42}
+  [hidden] {display:none!important}
+  #circleEditor {display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
+  #circleEditor .label-wrap {padding:25px;background:#f5f2ea}
+  #circleArt {width:100%;max-width:360px;margin:auto;border-radius:50%}
+  #circleEditor button.outline {margin:0}
+  #circleEditor input[type=checkbox] {accent-color:#325e43}
+  #circleError {color:#7d2128;font-weight:600}
+  @media(max-width:770px){#circleEditor {grid-template-columns:1fr}}
+  @media print {
+    body.round,body.round #app,body.round #circleEditor,body.round #circlePreview,body.round .label-wrap {
+      display:block;margin:0;padding:0;border:0;box-shadow:none;background:white;overflow:visible;
+      width:2in;height:2in;max-width:none
+    }
+    body.round header,body.round footer,body.round #circleFields,body.round #circlePreview > :not(.label-wrap) {display:none}
+    body.round #circleArt {width:2in;height:2in;box-shadow:none;max-width:none}
+  }
+</style>
+<style id="circlePage" media="not all">@page {size:2in 2in;margin:0}</style>
+<main id="circleEditor" hidden>
+  <section class="panel" id="circleFields">
+    <h2>Round label</h2>
+    <button type="button" class="outline" id="copyProduct">Copy product name, price &amp; SKU</button>
+    <label for="circleTop">Top line</label>
+    <input id="circleTop" maxlength="48" value="SHADOWS &amp; SWEETHEARTS">
+    <label for="circleTitle">Main text</label>
+    <input id="circleTitle" maxlength="100" value="Kindle Paperwhite">
+    <label for="circleBottom">Details or price</label>
+    <input id="circleBottom" maxlength="64" value="7″ · 2024">
+    <label for="circleSize">Main text size · <output id="circleSizeValue">64</output> px</label>
+    <input type="range" id="circleSize" min="24" max="96" value="64">
+    <label for="circleSku">SKU for Code 128 barcode (optional)</label>
+    <input id="circleSku" maxlength="32" placeholder="Leave blank for a text-only label">
+  </section>
+  <section class="panel" id="circlePreview">
+    <h2>2-inch preview</h2>
+    <div class="label-wrap"><canvas id="circleArt" width="600" height="600" aria-label="2-inch round label"></canvas></div>
+    <p role="alert" id="circleError"></p>
+    <div class="buttons">
+      <button class="accent" id="circlePrint">Print round label</button>
+      <button class="outline" id="circleSave">Save PNG</button>
+    </div>
+    <p class="hint">Choose a printer that supports your round roll. Set paper to 2 × 2 inches, scale to 100%, margins to none and headers off. Choose copies in the print dialog. Test one before printing a batch.</p>
+    <p class="hint">Direct DYMO USB printing is available for 30336 labels only.</p>
+  </section>
+</main>
+<script type="module">
+  import JsBarcode from 'jsbarcode';
+
+  const byId = id => document.getElementById(id);
+  const rectangle = document.querySelector('main:not(#circleEditor)');
+  const circle = byId('circleEditor');
+  const canvas = byId('circleArt');
+  const pen = canvas.getContext('2d');
+  const text = id => byId(id).value.trim();
+
+  function selectFormat(round) {
+    rectangle.hidden = round;
+    circle.hidden = !round;
+    document.body.classList.toggle('round', round);
+    byId('circlePage').media = round ? 'print' : 'not all';
+    byId('rectangleTab').setAttribute('aria-pressed', String(!round));
+    byId('circleTab').setAttribute('aria-pressed', String(round));
+    byId('rollInfo').textContent = round
+      ? '2-inch round · 300 dpi · Browser printing'
+      : 'DYMO LabelWriter 550 · genuine roll 30336 · 1 × 2⅛ in';
+    if (round) drawCircle();
+  }
+
+  function drawLine(value, y, size, width) {
+    pen.font = 'bold ' + size + 'px Arial';
+    while (pen.measureText(value).width > width && size > 16) {
+      size--;
+      pen.font = 'bold ' + size + 'px Arial';
+    }
+    if (pen.measureText(value).width > width) throw Error('Shorten the line “' + value + '” to fit.');
+    pen.fillText(value, 300, y);
+  }
+
+  function drawTitle(value, center, height) {
+    for (let size = Number(byId('circleSize').value); size >= 20; size--) {
+      pen.font = 'bold ' + size + 'px Georgia, serif';
+      const lines = [];
+      let line = '';
+      for (const word of value.split(/\s+/)) {
+        const next = line ? line + ' ' + word : word;
+        if (line && pen.measureText(next).width > 444) {
+          lines.push(line);
+          line = word;
+        } else line = next;
+      }
+      lines.push(line);
+      const step = size * 1.12;
+      if (step * lines.length > height || lines.some(item => pen.measureText(item).width > 444)) continue;
+      lines.forEach((item,i) => pen.fillText(item,300,center + (i - (lines.length-1)/2)*step));
+      byId('circleSizeValue').textContent = size + (size < Number(byId('circleSize').value) ? ' (auto-fit)' : '');
+      return;
+    }
+    throw Error('Shorten the main text or add spaces to fit the circle.');
+  }
+
+  function drawBarcode(sku) {
+    if (!/^[\x20-\x7E]+$/.test(sku)) throw Error('Use letters, numbers or standard keyboard symbols for the SKU.');
+    const bars = document.createElement('canvas');
+    JsBarcode(bars,sku,{format:'CODE128',width:2,height:62,margin:0,displayValue:false});
+    if (bars.width + 40 > 436) throw Error('Use a shorter SKU to keep the barcode scannable on a round label.');
+    pen.drawImage(bars,(600-bars.width)/2,384);
+    drawLine(sku,474,20,342);
+  }
+
+  function drawCircle() {
+    byId('circleError').textContent = '';
+    pen.clearRect(0,0,600,600);
+    pen.fillStyle = '#fff';
+    pen.beginPath();
+    pen.arc(300,300,300,0,Math.PI*2);
+    pen.fill();
+    pen.fillStyle = '#000';
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    try {
+      const sku = text('circleSku');
+      const top = text('circleTop');
+      const bottom = text('circleBottom');
+      const title = text('circleTitle');
+      if (!title && !top && !bottom && !sku) throw Error('Enter text or a barcode to print.');
+      drawLine(top,124,24,350);
+      if (top) pen.fillRect(250,158,100,3);
+      drawTitle(title,sku ? 246 : 300,sku ? 144 : 244);
+      drawLine(bottom,sku ? 348 : 462,40,sku ? 434 : 360);
+      if (sku) drawBarcode(sku);
+      canvas.setAttribute('aria-label',[top,title,bottom,sku].filter(Boolean).join(' · '));
+    } catch (error) {
+      byId('circleError').textContent = error.message;
+      pen.clearRect(0,0,600,600);
+    }
+    const invalid = Boolean(byId('circleError').textContent);
+    byId('circlePrint').disabled = invalid;
+    byId('circleSave').disabled = invalid;
+    return !invalid;
+  }
+
+  byId('circleTab').onclick = () => selectFormat(true);
+  byId('rectangleTab').onclick = () => selectFormat(false);
+  byId('circleFields').oninput = drawCircle;
+  byId('copyProduct').onclick = () => {
+    byId('circleTitle').value = text('name');
+    byId('circleBottom').value = text('price') ? '$' + Number(text('price')).toFixed(2) : '';
+    byId('circleSku').value = text('sku');
+    drawCircle();
+  };
+  byId('circlePrint').onclick = () => { if (drawCircle()) window.print(); };
+  // Canvas defaults to 96 dpi. Store the intended 2-inch print size in PNG metadata.
+  async function roundPng() {
+    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const bytes = new Uint8Array(await png.arrayBuffer());
+    const view = new DataView(bytes.buffer);
+    const parts = [bytes.slice(0,8)];
+    const density300dpi = new Uint8Array([0, 0, 0, 9, 112, 72, 89, 115, 0, 0, 46, 35, 0, 0, 46, 35, 1, 120, 165, 63, 118]);
+    for (let offset = 8; offset < bytes.length;) {
+      const end = offset + view.getUint32(offset) + 12;
+      const type = String.fromCharCode(...bytes.slice(offset+4,offset+8));
+      if (type !== 'pHYs') parts.push(bytes.slice(offset,end));
+      if (type === 'IHDR') parts.push(density300dpi);
+      offset = end;
+    }
+    return new Blob(parts,{type:'image/png'});
+  }
+  byId('circleSave').onclick = async () => {
+    if (!drawCircle()) return;
+    const link = document.createElement('a');
+    link.download = 'shadows-sweethearts-2-inch-round.png';
+    link.href = URL.createObjectURL(await roundPng());
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  };
+</script>
 <footer>Unofficial in-house label tool · Uses thermal-label open-source WebUSB driver · Not affiliated with DYMO.</footer>
 </div><script type="module" src="./src/main.js"></script></body></html>
