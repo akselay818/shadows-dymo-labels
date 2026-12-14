@@ -5,7 +5,7 @@ import { MEDIA } from '@thermal-label/labelwriter-core';
 
 // DYMO 30336: 54 mm across printer head, 25 mm feed direction, @ 300 dpi.
 const W = 638, H = 295;
-const els = Object.fromEntries(['name','price','qty','sku','brand','labelTextSize','nameFontSize','nameFontValue','nameFontActual','nameFontInput','increaseNameFont','decreaseNameFont','resetNameFont','connect','print','status','png','labelCanvas','labelPreview','fullSizePreview','priceFontSize','priceFontValue','barcodeWidth','barcodeHeight','barcodeHeightValue','barcodeFit'].map(id=>[id,document.getElementById(id)]));
+const els = Object.fromEntries(['rectStyle','bookAuthor','bookFormat','name','price','qty','sku','brand','labelTextSize','nameFontSize','nameFontValue','nameFontActual','nameFontInput','increaseNameFont','decreaseNameFont','resetNameFont','connect','print','status','png','labelCanvas','labelPreview','fullSizePreview','priceFontSize','priceFontValue','barcodeWidth','barcodeHeight','barcodeHeightValue','barcodeFit'].map(id=>[id,document.getElementById(id)]));
 const ctx = els.labelCanvas.getContext('2d',{willReadFrequently:true});
 // Square's CSV is loaded only into this browser tab. No Square credentials or write access.
 const sq = Object.fromEntries(['squareFile','squareStatus','squareSearch','squareItem','useSquare'].map(id=>[id,document.getElementById(id)]));
@@ -97,8 +97,7 @@ sq.useSquare.addEventListener('click',()=>{
  const row=visibleSquareRows[sq.squareItem.selectedIndex];if(!row)return;
  const selection = new CustomEvent('square-product', {bubbles:true, cancelable:true, detail:row});
  if (!sq.useSquare.dispatchEvent(selection)) return;
- els.name.value=row.variation&&row.variation.toLowerCase()!=='regular'?`${row.name} — ${row.variation}`:row.name;
- els.sku.value=row.sku;els.price.value=row.price;
+ loadRectangle(row);
  render();
  const missing=[!row.sku&&'SKU',!row.price&&'price'].filter(Boolean);
  setStatus(missing.length?`Selected ${row.name}. Item is missing ${missing.join(' and ')}; enter before printing.`:`Selected ${row.name}. Review the label and print when ready.`);
@@ -169,6 +168,15 @@ function barcodeCanvas(sku, requestedWidth, height) {
  if (moduleWidth > 1) JsBarcode(out,sku,{...options,width:moduleWidth});
  return {image:out,moduleWidth};
 }
+function loadRectangle(row){
+ els.name.value=row.omnibus ? row.name : labelName(row);
+ els.bookFormat.value=row.omnibus ? row.variation : '';
+ els.bookAuthor.value=row.author===row.variation ? '' : row.author;
+ els.sku.value=row.sku;
+ els.price.value=row.price;
+}
+const bookSizes={compact:{name:26,price:25,sku:17},standard:{name:33,price:29,sku:20}};
+const presets=()=>els.rectStyle.value==='book'?bookSizes:textSizes;
 const textSizes = {
  compact: {name: 22, price: 43, brand: 16, sku: 13},
  standard: {name: 28, price: 65, brand: 19, sku: 16},
@@ -176,7 +184,8 @@ const textSizes = {
 
 function labelTypography() {
  return {
-  ...textSizes[els.labelTextSize.value],
+  book:els.rectStyle.value==='book',
+  ...presets()[els.labelTextSize.value],
   name: Number(els.nameFontSize.value),
   price: Number(els.priceFontSize.value),
   barcodeWidth: Number(els.barcodeWidth.value),
@@ -184,12 +193,51 @@ function labelTypography() {
  };
 }
 
+function drawBook(name,sku,price,type,author,binding){
+ const inset=12, width=W-2*inset;
+ ctx.fillStyle='#000';
+ ctx.textAlign='left';
+ ctx.textBaseline='middle';
+ function line(value,y,size){
+  if(!value)return;
+  const px=fitText(value,size,width,'400');
+  ctx.font=px+'px Arial';
+  ctx.fillText(value,inset,y,width);
+ }
+ // Reserve a separate band for the author, then fit up to two title lines.
+ const available=author?44:79;
+ let size=type.name, lines;
+ for(;size>=16;size--){
+  lines=wrapProductName(name,size,width);
+  if(lines.length<=2 && lines.length*size*1.12<=available)break;
+ }
+ if(size<16)throw Error('Shorten the title to fit the book label.');
+ ctx.font='700 '+size+'px Arial';
+ lines.forEach((part,i)=>ctx.fillText(part,inset,8+size*.54+i*size*1.12));
+ els.nameFontActual.textContent='Printed title: '+size+' px · '+lines.length+' line'+(lines.length===1?'':'s')+' · full title fits';
+ els.nameFontActual.style.color='';
+ line(author,64,24);
+ const bar=barcodeCanvas(sku,type.barcodeWidth,type.barcodeHeight);
+ ctx.drawImage(bar.image,Math.floor((W-bar.image.width)/2),166-bar.image.height);
+ els.barcodeFit.textContent=bar.moduleWidth<type.barcodeWidth?'Narrower bars used to fit the full code.':'';
+ ctx.textAlign='center';
+ ctx.font=type.sku+'px Arial';
+ ctx.fillText(sku,W/2,180,width);
+ ctx.textAlign='left';
+ ctx.font='700 '+type.price+'px Arial';
+ ctx.fillText(price,inset,220,width);
+ line(binding,256,24);
+}
 function render(typography = labelTypography()){
  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,W,H);
  try{
   const sku=getSku(), price=money(els.price.value);
   let name=els.name.value.trim();if(!name)throw new Error('Enter a product name.');
   ctx.fillStyle='#111111';ctx.textAlign='left';ctx.textBaseline='middle';
+  if(typography.book){
+   drawBook(name,sku,price,typography,els.bookAuthor.value.trim(),els.bookFormat.value.trim());
+  }else{
+  if(els.bookFormat.value.trim())name+=' — '+els.bookFormat.value.trim();
   if(els.brand.checked){ctx.font=`700 ${typography.brand}px Arial`;ctx.fillText('SHADOWS & SWEETHEARTS',25,29);ctx.fillRect(25,44,W-50,2);}
   const title=titleLayout(name,typography.name,els.brand.checked);
   ctx.font=`700 ${title.size}px Arial`;
@@ -210,6 +258,7 @@ function render(typography = labelTypography()){
    ? 'This SKU needs narrower bars to fit the label.'
    : '';
   ctx.fillStyle='#444';ctx.font=`${typography.sku}px Arial`;ctx.fillText('SKU  '+sku,W/2,274,W-50);
+  }
   valid=true;
   if(printer && !singleBusy && !batchBusy) els.print.disabled=false;
   return true;
@@ -302,14 +351,14 @@ els.nameFontSize.addEventListener('change',()=>setNameFontSize(els.nameFontSize.
 els.nameFontInput.addEventListener('input',()=>{
  if(els.nameFontInput.value && els.nameFontInput.validity.valid) setNameFontSize(els.nameFontInput.value);
 });
-els.nameFontInput.addEventListener('change',()=>setNameFontSize(els.nameFontInput.value||textSizes[els.labelTextSize.value].name));
+els.nameFontInput.addEventListener('change',()=>setNameFontSize(els.nameFontInput.value||presets()[els.labelTextSize.value].name));
 els.increaseNameFont.addEventListener('click',()=>setNameFontSize(Number(els.nameFontSize.value)+1));
 els.decreaseNameFont.addEventListener('click',()=>setNameFontSize(Number(els.nameFontSize.value)-1));
-els.resetNameFont.addEventListener('click',()=>setNameFontSize(textSizes[els.labelTextSize.value].name));
+els.resetNameFont.addEventListener('click',()=>setNameFontSize(presets()[els.labelTextSize.value].name));
 els.fullSizePreview.addEventListener('change',()=>els.labelPreview.classList.toggle('full-size',els.fullSizePreview.checked));
 els.connect.addEventListener('click',connect);
 els.print.addEventListener('click',print);
-for(const k of ['name','price','sku','brand'])els[k].addEventListener('input',()=>{render();if(valid&&!printer)setStatus('Preview ready. Click Connect DYMO 550 to enable printing.');});
+for(const k of ['name','price','sku','brand','bookAuthor','bookFormat'])els[k].addEventListener('input',()=>{render();if(valid&&!printer)setStatus('Preview ready. Click Connect DYMO 550 to enable printing.');});
 els.png.addEventListener('click',()=>{if(!render())return;const link=document.createElement('a');link.download='shadows-sweethearts-30336-label.png';link.href=els.labelCanvas.toDataURL('image/png');link.click();});
 function updateSizeOutputs() {
  els.priceFontValue.textContent=els.priceFontSize.value;
@@ -321,13 +370,24 @@ for (const field of [els.priceFontSize,els.barcodeWidth,els.barcodeHeight]) {
   render();
  });
 }
+els.rectStyle.onchange=()=>{
+ const book=els.rectStyle.value==='book';
+ document.getElementById('bookFields').hidden=!book;
+ document.getElementById('brandField').hidden=book;
+ els.priceFontSize.max=book?34:68;
+ els.barcodeHeight.value=book?74:52;
+ els.barcodeWidth.value=book?3:2;
+ els.labelTextSize.value=book?'standard':'compact';
+ els.labelTextSize.dispatchEvent(new Event('change'));
+};
 els.labelTextSize.addEventListener('change',()=>{
- const typography=textSizes[els.labelTextSize.value];
+ const typography=presets()[els.labelTextSize.value];
  els.priceFontSize.value=String(typography.price);
  updateSizeOutputs();
  setNameFontSize(typography.name);
 });
-setNameFontSize(textSizes[els.labelTextSize.value].name);
+updateSizeOutputs();
+setNameFontSize(presets()[els.labelTextSize.value].name);
 setStatus('Preview ready. Connect DYMO 550 to print.');
 if(!navigator.usb){setStatus('Chrome WebUSB is unavailable. Open the hosted HTTPS site in Chrome on the Chromebook.');els.connect.disabled=true;}
 
@@ -394,10 +454,10 @@ function renderBatchRows(){
   check.setAttribute('aria-label','Select '+labelName(row));
   check.addEventListener('change',()=>{if(check.checked)selections.set(i,Number(b.batchCopies.value)||1);else selections.delete(i);renderBatchRows();});checktd.append(check);
   const nametd=document.createElement('td'),main=document.createElement('span'),sub=document.createElement('small');main.textContent=labelName(row);
-  if(format==='sleeve'||format==='circle'){
+  if(format!=='logo'){
    const view=document.createElement('button');
    view.type='button';view.className='view-item';view.textContent='Preview';
-   view.onclick=()=>document.dispatchEvent(new CustomEvent('preview-row',{detail:row}));
+   view.onclick=()=>format==='rectangle'?(loadRectangle(row),render(),els.labelCanvas.scrollIntoView({block:'center'})):document.dispatchEvent(new CustomEvent('preview-row',{detail:row}));
    main.append(view);
   }sub.textContent=(row.sku||'NO SKU')+' · '+row.category+(row.stock!==null?' · stock '+row.stock:'')+(!ok?' · missing/invalid SKU or price':'');nametd.append(main,sub);
   const pricetd=document.createElement('td');pricetd.textContent=row.price?'$'+row.price:'—';
@@ -426,13 +486,13 @@ b.batchPrint.addEventListener('click',async()=>{
  if(!window.confirm(`Send ${total} labels for ${queue.length} products to your DYMO 550? Check the loaded 30336 roll first.`))return;
  const typography=labelTypography();
  batchBusy=true;stopRequested=false;els.print.disabled=true;updateBatchControls();
- const original={name:els.name.value,price:els.price.value,sku:els.sku.value};let completed=0;
+ const original=['name','price','sku','bookAuthor','bookFormat'].map(key=>[els[key],els[key].value]);let completed=0;
  try{
   const st=await printer.getStatus();if(!st.ready||st.mediaLoaded===false)throw new Error('Printer is not ready or labels are absent.');
   if(st.detectedMedia&&!sameMedia(st.detectedMedia))throw new Error('Loaded labels do not match 30336.');
   const media=selectedMedia();if(!media)throw new Error('Driver has no 30336 media definition.');
   outer: for(const item of queue){
-   els.name.value=labelName(item.row);els.price.value=item.row.price;els.sku.value=item.row.sku;
+   loadRectangle(item.row);
    if(!render(typography))throw new Error('Could not render '+labelName(item.row));
    const image=labelRaster();
    for(let copy=0;copy<item.copies;copy++){
@@ -443,7 +503,7 @@ b.batchPrint.addEventListener('click',async()=>{
   }
   batchStatus(stopRequested?`Stopped after ${completed} of ${total} labels sent. Check physical output before restarting.`:`Finished sending ${completed} labels to the DYMO. Verify the labels and scan a barcode.`);
  }catch(e){batchStatus(`Batch stopped after ${completed} of ${total} labels sent. ${e?.message||e} Check which labels printed before retrying.`);}
- finally{els.name.value=original.name;els.price.value=original.price;els.sku.value=original.sku;batchBusy=false;els.connect.disabled=false;render();updateBatchControls();}
+ finally{for(const [el,value] of original)el.value=value;batchBusy=false;els.connect.disabled=false;render();updateBatchControls();}
 });
 initializeBatch();
 
