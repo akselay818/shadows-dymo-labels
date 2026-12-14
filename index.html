@@ -23,7 +23,7 @@
 <label class="check"><input id="brand" type="checkbox" checked/> Show bookstore name</label>
 <div class="buttons"><button id="connect" type="button">Connect DYMO 550</button><button id="print" class="accent" type="button" disabled>Print label</button></div>
 <p id="status" role="status" aria-live="polite">Generating preview…</p><p class="hint">Your product information stays in this browser tab. This app doesn't send inventory data to a server.</p></section>
-<section class="panel batch-panel"><h2>Batch print by category</h2>
+<section id="batchPanel" class="panel batch-panel"><h2>Batch print by category</h2>
 <p class="hint">Import your Omnibus CSV above. Choose a category, select items, set copies per product, then print the queue. Items missing a SKU or a fixed price are excluded automatically.</p>
 <label for="batchCategory">Category</label><select id="batchCategory" disabled><option value="">Import Omnibus inventory first</option></select>
 <label for="batchSearch">Filter products in this category</label><input id="batchSearch" type="search" placeholder="Search title, author, format, ISBN or SKU…" disabled/>
@@ -50,7 +50,29 @@
 <label class="check"><input type="checkbox" id="fullSizePreview"/> Show full bitmap size</label>
 <div id="labelPreview" class="label-wrap" tabindex="0" aria-label="Label preview, scroll horizontally in full-size mode"><canvas id="labelCanvas" width="638" height="295" aria-label="Current label preview"></canvas></div><button id="png" type="button" class="outline">Save PNG preview</button><p class="hint">Use genuine DYMO 30336 labels. The printer's NFC roll identification can override software settings; if the loaded roll differs, printing is blocked when the driver reports the mismatch.</p></section></main>
 <style>
+  .batch-scroll{overflow:auto;max-height:350px;margin:16px 0}
+  .batch-table{width:100%;text-align:left;font-size:14px;border-collapse:collapse}
+  .batch-table td,.batch-table th{padding:8px 4px;border-bottom:1px solid #e5decb}
+  .batch-table th{position:sticky;top:0;background:white}
+  .batch-table small{display:block;color:#61707e;overflow-wrap:anywhere}
+  .batch-table input[type=number]{min-width:58px;padding:7px}
+  .view-item{background:none;color:#7d2128;border:none;text-decoration:underline;padding:4px}
+  #circleFields .batch-panel{padding:18px 0 0;border:none;border-top:1px solid #e5decb;box-shadow:none;margin-top:20px}
+  #batchStatus{color:#7d2128}
+  #batchPages{display:none}
+  @media screen{
+    #circleEditor .bitmap canvas{width:auto;max-width:none}
+    #circleEditor select{max-width:100%}
+    #circleEditor .twocol{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  @media print{
+    body.printQueue #app{display:none!important}
+    body.printQueue #batchPages{display:block}
+    #batchPages img{display:block;width:var(--print-width);height:var(--print-height);break-after:page}
+    #batchPages img:last-child{break-after:auto}
+  }
   #formats {display:flex; gap:6px; margin:18px 0 0; flex-wrap:wrap}
+  .logoOnly #squareStatus ~ * {display:none}
   #squareItem {width:100%;max-width:100%;margin-bottom:8px}
   #labelImport {margin-bottom:18px;border-bottom:1px solid #e5decb;padding-bottom:14px}
   #labelImport summary {cursor:pointer;font-size:15px;font-weight:700;color:#7d2128}
@@ -91,12 +113,14 @@
     <p id="importFeedback" role="status"></p>
     <button type="button" class="outline" id="copyProduct">Copy from rectangle label</button>
     <div id="logoInputs" hidden>
+      <label for="logoScale">Logo size · <output id="logoPct">100</output>%</label>
+      <input type="range" id="logoScale" min="60" max="100" value="100">
       <label for="logoInk">Print style</label>
       <select id="logoInk">
         <option value="thermal">Black &amp; white · Thermal</option>
         <option value="color">Original colors</option>
       </select>
-      <p class="hint">Center the sticker on your package seal. Select the number of copies in the print dialog.</p>
+      <p class="hint">Center the sticker on your package seal. Use the print dialog for extra copies or select inventory below for a batch.</p>
     </div>
     <div id="roundInputs">
     <label for="circleTop">Top line</label>
@@ -105,8 +129,6 @@
     <input id="circleTitle" maxlength="100" value="Kindle Paperwhite">
     <label for="circleBottom">Details or price</label>
     <input id="circleBottom" maxlength="64" value="7″ · 2024">
-    <label for="circleSize">Main text size · <output id="circleSizeValue">64</output> px</label>
-    <input type="range" id="circleSize" min="24" max="96" value="64">
     <label for="circleSku">SKU for Code 128 barcode (optional)</label>
     <input id="circleSku" maxlength="32" placeholder="Leave blank for a text-only label">
     </div>
@@ -126,6 +148,24 @@
   </section>
   <section class="panel" id="circlePreview">
     <h2 id="formatPreview">2-inch preview</h2>
+    <div id="typeSettings">
+      <label for="typePreset">Label text size</label>
+      <select id="typePreset"><option value="standard">Standard</option><option value="compact">Compact</option><option value="custom">Custom</option></select>
+    <label for="circleSize">Main text size · <output id="circleSizeValue">64</output> px</label>
+    <input type="range" id="circleSize" min="24" max="96" value="64">
+      <label for="detailSize">Price / details size · <output id="detailPx"></output> px</label>
+      <input type="range" id="detailSize" min="16" max="60" value="40">
+      <label class="check"><input id="showBars" type="checkbox" checked> Include barcode when a SKU is present</label>
+      <div id="barSettings">
+        <label for="moduleSize">Barcode width</label>
+        <select id="moduleSize"><option value="0">Standard</option><option value="1">Narrow</option><option value="3">Wide</option></select>
+        <label for="barSize">Barcode height · <output id="barPx"></output> px at 300 dpi</label>
+        <input type="range" id="barSize" min="30" max="66" value="62">
+      </div>
+      <button type="button" class="outline" id="resetType">Reset sizes</button>
+      <p class="hint">Sizes apply to this tab’s entire batch. Text shrinks to fit. Test scan narrow barcodes before printing a batch.</p>
+    </div>
+    <label class="check"><input type="checkbox" id="bitmap"> Show full bitmap size</label>
     <div class="label-wrap"><canvas id="circleArt" width="600" height="600" aria-label="2-inch round label"></canvas><canvas id="logoArt" hidden width="600" height="600" aria-label="Shadows &amp; Sweethearts packaging sticker"></canvas><canvas id="sleeveArt" hidden width="300" height="375" aria-label="Sleeve tag"></canvas></div>
     <p role="alert" id="circleError"></p>
     <div class="buttons">
@@ -149,9 +189,15 @@
 <main id="shippingEditor" hidden>
   <section class="panel">
     <h2>Brand a shipping label</h2>
-    <label for="postage">Purchased shipping label · 4 × 6 inch PDF</label>
-    <input type="file" id="postage" accept=".pdf,application/pdf">
-    <p class="hint">Choose one portrait label without a receipt. Your PDF stays in this browser tab.</p>
+    <label for="postage">Purchased shipping labels · 4 × 6 inch PDFs</label>
+    <input type="file" id="postage" multiple accept=".pdf,application/pdf">
+    <p class="hint">Batch print up to 20 purchased PDFs (40 MB total), one portrait label per file. Review each page and check for repeated tracking numbers before printing one copy of the combined PDF. Files stay in this tab.</p>
+    <div id="shippingQueue" hidden>
+      <strong id="queueCount"></strong>
+      <ol id="pdfList" style="padding-left:22px;overflow-wrap:anywhere"></ol>
+      <button type="button" class="outline" id="addPDFs">Add more PDFs</button>
+    </div>
+    <div id="reviewPages" hidden><label for="reviewPage">Preview shipping label</label><select id="reviewPage" style="max-width:100%"></select></div>
     <label for="placement">Logo placement</label>
     <select id="placement">
       <option value="left">4 × 6 in · Lower left</option>
@@ -164,7 +210,7 @@
     <p id="shippingStatus" role="status">Choose a PDF to preview the full shipping label.</p>
     <div class="buttons">
       <button id="saveShipping" class="accent" disabled>Download branded PDF</button>
-      <button id="clearShipping" class="outline">Clear label</button>
+      <button id="clearShipping" class="outline">Clear selection</button>
     </div>
     <p class="hint">Print the downloaded PDF at actual size on matching stock. Use the 4 × 7 option when the original label needs all six inches.</p>
   </section>
@@ -207,7 +253,8 @@
     context.beginPath();
     context.arc(300,300,300,0,Math.PI*2);
     context.fill();
-    const width = 478;
+    byId('logoPct').value=byId('logoScale').value;
+    const width = Math.round(478*Number(byId('logoScale').value)/100);
     const height = Math.round(width * logo.naturalHeight / logo.naturalWidth);
     context.imageSmoothingQuality = 'high';
     context.drawImage(logo,(600-width)/2,(600-height)/2,width,height);
@@ -262,12 +309,19 @@
     canvas.hidden = byId('roundInputs').hidden = !round;
     byId('roundGuide').hidden = !circular;
     byId('copyProduct').hidden = packaging;
-    byId('labelImport').hidden = packaging;
+    byId('labelImport').open = !packaging;
+    byId('typeSettings').hidden=packaging;
+    const panel=byId('batchPanel');
+    if(circle.hidden) rectangle.insertBefore(panel,rectangle.querySelector('.label-panel'));
+    else byId('circleFields').append(panel);
+    byId('squareImporter').classList.toggle('logoOnly',packaging);
+    if(!shipping) document.dispatchEvent(new CustomEvent('label-format',{detail:format}));
+    if(round||sleeve) restoreSizes(format);
     byId('importFeedback').textContent = '';
     const productTab = round || sleeve;
     byId('rectangleHint').hidden = productTab;
     // Move the existing controls so the file, filter and selection travel together.
-    byId(productTab ? 'productImport' : 'rectangleImport').append(byId('squareImporter'));
+    byId(productTab || packaging ? 'productImport' : 'rectangleImport').append(byId('squareImporter'));
     logoCanvas.hidden = byId('logoInputs').hidden = !packaging;
     tag.hidden = byId('sleeveInputs').hidden = byId('sleeveGuide').hidden = !sleeve;
     byId('formatTitle').textContent = {sleeve:'Sleeve hang tag', circle:'Round label', logo:'Packaging logo'}[format] || '';
@@ -279,7 +333,7 @@
   function drawSleeve() {
     const name = text('sleeveName');
     const detail = text('sleeveDetail');
-    const sku = text('sleeveSku');
+    const sku = barsOn() ? text('sleeveSku') : '';
     const price = text('sleevePrice');
     const branded = byId('sleeveBrand').checked;
     const dpi = Number(byId('tagResolution').value);
@@ -302,14 +356,14 @@
     const start = branded ? 68 : 18;
     const end = sku ? 244 : 352;
     const titleEnd = end - (detail ? 36 : 0) - (price ? 74 : 0);
-    drawTitle(name,(start+titleEnd)/2,titleEnd-start,context,262,46);
+    drawTitle(name,(start+titleEnd)/2,titleEnd-start,context,262,+byId('circleSize').value);
     if (detail) drawLine(detail,titleEnd+18,25,262,context);
-    if (price) drawLine('$'+Number(price).toFixed(2),end-35,60,262,context);
+    if (price) drawLine('$'+Number(price).toFixed(2),end-35,+byId('detailSize').value,262,context);
     if (sku) {
       if (!/^[\x20-\x7E]+$/.test(sku)) throw Error('Use standard keyboard characters for the SKU.');
       const bars = document.createElement('canvas');
-      const moduleDots = dpi === 203 ? 1 : 2;
-      JsBarcode(bars,sku,{format:'CODE128',width:moduleDots,height:Math.round(66*dpi/300),margin:0,displayValue:false});
+      const moduleDots = +byId('moduleSize').value || (dpi === 203 ? 1 : 2);
+      JsBarcode(bars,sku,{format:'CODE128',width:moduleDots,height:Math.round(+byId("barSize").value*dpi/300),margin:0,displayValue:false});
       if (bars.width+20*moduleDots > dpi) throw Error('This barcode is too wide for a 1-inch label. Clear the SKU for a text-only tag or use the rectangle format.');
       context.save();
       context.resetTransform();
@@ -346,7 +400,7 @@
       const step = size * 1.12;
       if (step * lines.length > height || lines.some(item => context.measureText(item).width > width)) continue;
       lines.forEach((item,i) => context.fillText(item,(context === pen ? 300 : 150),center + (i - (lines.length-1)/2)*step));
-      if (!sleeve) byId('circleSizeValue').textContent = size + (size < Number(byId('circleSize').value) ? ' (auto-fit)' : '');
+      byId('circleSizeValue').textContent = size + (size < Number(byId('circleSize').value) ? ' (auto-fit)' : '');
       return;
     }
     throw Error('Shorten the main text or add spaces to fit the label.');
@@ -355,8 +409,8 @@
   function drawBarcode(sku) {
     if (!/^[\x20-\x7E]+$/.test(sku)) throw Error('Use letters, numbers or standard keyboard symbols for the SKU.');
     const bars = document.createElement('canvas');
-    JsBarcode(bars,sku,{format:'CODE128',width:2,height:62,margin:0,displayValue:false});
-    if (bars.width + 40 > 536) throw Error('This barcode needs a wider label. Use the rectangle format.');
+    JsBarcode(bars,sku,{format:'CODE128',width:+byId('moduleSize').value||2,height:+byId('barSize').value,margin:0,displayValue:false});
+    if (bars.width + 20*(+byId('moduleSize').value||2) > 536) throw Error('This barcode needs a wider label. Use the rectangle format.');
     pen.drawImage(bars,(600-bars.width)/2,328);
     drawLine(sku,482,20,342);
   }
@@ -370,7 +424,7 @@
     pen.fillStyle = '#000';
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
-    const sku = text('circleSku');
+    const sku = barsOn() ? text('circleSku') : '';
     const top = text('circleTop');
     const bottom = text('circleBottom');
     const title = text('circleTitle');
@@ -378,12 +432,15 @@
     drawLine(top,124,24,350);
     if (top) pen.fillRect(250,158,100,3);
     drawTitle(title,sku ? 246 : 300,sku ? 144 : 244);
-    drawLine(bottom,sku ? 433 : 462,40,sku ? 434 : 360);
+    drawLine(bottom,sku ? 433 : 462,+byId('detailSize').value,sku ? 434 : 360);
     if (sku) drawBarcode(sku);
     canvas.setAttribute('aria-label',[top,title,bottom,sku].filter(Boolean).join(' · '));
   }
 
   function drawLabel() {
+    byId('detailPx').value=byId('detailSize').value;
+    byId('barPx').value=byId('barSize').value;
+    byId('barSettings').hidden=!barsOn();
     byId('circleError').textContent = '';
     try {
       if (packaging) drawLogo();
@@ -404,8 +461,28 @@
   for (const key of ['rectangle','circle','sleeve','logo','shipping']) {
     byId(key+'Tab').onclick = () => selectFormat(key);
   }
-  byId('productImport').addEventListener('square-product', event => {
-    const {name, variation, price, sku} = event.detail;
+  const barsOn=()=>byId('showBars').checked;
+  const defaults={circle:['standard',64,40,true,0,62],sleeve:['standard',46,60,true,0,66]};
+  const sizes={...defaults};
+  const controls=['typePreset','circleSize','detailSize','showBars','moduleSize','barSize'].map(byId);
+  function restoreSizes(format){
+    controls.forEach((el,i)=>el[el.type==='checkbox'?'checked':'value']=sizes[format][i]);
+  }
+  byId('typeSettings').oninput=e=>{
+    const key=sleeve?'sleeve':'circle';
+    if(e.target.id==='typePreset' && e.target.value!=='custom'){
+      const factor=e.target.value==='compact'?0.75:1;
+      for(const i of [1,2])controls[i].value=Math.round(defaults[key][i]*factor);
+    }else if([controls[1],controls[2]].includes(e.target)) controls[0].value='custom';
+    sizes[key]=controls.map(el=>el.type==='checkbox'?el.checked:el.value);
+    drawLabel();
+  };
+  byId('resetType').onclick=()=>{
+    const key=sleeve?'sleeve':'circle';
+    sizes[key]=defaults[key];restoreSizes(key);drawLabel();
+  };
+  byId('bitmap').onchange=e=>byId('circlePreview').querySelector('.label-wrap').classList.toggle('bitmap',e.target.checked);
+  function loadRow({name,variation,price,sku}){
     const detail = variation.toLowerCase() === 'regular' ? '' : variation;
     if (sleeve) {
       byId('sleeveName').value = name;
@@ -417,7 +494,16 @@
       byId('circleBottom').value = [detail, price && '$'+price].filter(Boolean).join(' · ');
       byId('circleSku').value = sku;
     }
+  }
+  document.addEventListener('preview-row',event=>{
+    loadRow(event.detail);drawLabel();activeCanvas().scrollIntoView({block:'center'});
+  });
+  byId('productImport').addEventListener('square-product', event => {
     event.preventDefault();
+    if(packaging)return;
+    loadRow(event.detail);
+    const {name,variation,price,sku}=event.detail;
+    const detail=variation.toLowerCase()==='regular'?'':variation;
     const missing = [!price && 'price', !sku && 'SKU'].filter(Boolean);
     byId('importFeedback').textContent = 'Loaded ' + [name,detail].filter(Boolean).join(' — ') +
       (missing.length ? '. Missing ' + missing.join(' and ') + '.' : '.');
@@ -443,7 +529,37 @@
     byId('circleSku').value = text('sku');
     drawLabel();
   };
-  byId('circlePrint').onclick = () => { if (drawLabel()) window.print(); };
+  const pages=document.createElement('div');
+  pages.id='batchPages';document.body.append(pages);
+  function clearPages(){document.body.classList.remove('printQueue');pages.replaceChildren();}
+  window.addEventListener('afterprint',clearPages);
+  document.addEventListener('print-queue',async event=>{
+    const saved=[...byId('circleFields').querySelectorAll('#roundInputs input,#sleeveInputs input')].map(el=>[el,el.value]);
+    const status=byId('batchStatus');
+    const button=byId('batchPrint');
+    const current=activeCanvas();
+    clearPages();
+    try{
+      for(const {row,copies} of event.detail){
+        if(!packaging)loadRow(row);
+        if(!drawLabel())throw Error(row.name+' — '+byId('circleError').textContent+' Review the label settings before retrying.');
+        const url=current.toDataURL();
+        for(let i=0;i<copies;i++){const img=new Image();img.src=url;pages.append(img);}
+      }
+    }catch(error){clearPages();status.textContent=error.message;return;}
+    finally{for(const [el,value] of saved)el.value=value;drawLabel();}
+    button.disabled=true;
+    try{
+      const images=[...pages.children];
+      await Promise.all(images.map(img=>img.decode()));
+      if(activeCanvas()!==current||circle.hidden||pages.firstChild!==images[0])return;
+      status.textContent=images.length+' labels prepared. Use one copy in the print dialog.';
+      document.body.classList.add('printQueue');
+      window.print();
+    }catch(error){clearPages();status.textContent=error.message;}
+    finally{document.dispatchEvent(new CustomEvent('queue-ready'));}
+  });
+  byId('circlePrint').onclick = () => { clearPages(); if (drawLabel()) window.print(); };
   // Canvas defaults to 96 dpi. Store the intended print size in PNG metadata.
   async function labelPng(source) {
     const png = await new Promise(resolve => source.toBlob(resolve, 'image/png'));

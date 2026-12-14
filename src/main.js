@@ -335,7 +335,17 @@ if(!navigator.usb){setStatus('Chrome WebUSB is unavailable. Open the hosted HTTP
 // Batch queue uses the same validated canvas renderer and the same printer.print path
 // as the already-working single-label printer. It makes no Square API calls.
 const b=Object.fromEntries(['batchCategory','batchSearch','stockOnly','batchStockHelp','batchSelect','batchClear','batchCopies','batchApplyCopies','batchRows','batchSummary','batchPrint','batchStop','batchStatus'].map(id=>[id,document.getElementById(id)]));
-const selections=new Map(); // index in imported Square CSV => copies
+const queues = {rectangle:new Map(),circle:new Map(),sleeve:new Map(),logo:new Map()};
+let format='rectangle', selections=queues.rectangle;
+document.addEventListener('label-format',event=>{
+ format=event.detail;
+ selections=queues[format];
+ b.batchStop.hidden=format!=='rectangle';
+ batchStatus(format==='rectangle' ? (printer?'DYMO connected.':'Connect DYMO 550 in Product details before batch printing.') :
+  format==='logo'?'Each copy prints the same packaging logo.':'Print at actual size with margins and headers off.');
+ renderBatchRows();
+});
+ // index in imported Square CSV => copies
 
 const batchStatus = text=>{b.batchStatus.textContent=text;};
 const printable = row=>!!row && !!row.sku && row.sku.length<=32 && /^[\x20-\x7e]+$/.test(row.sku) && row.price!=='' && Number.isFinite(Number(row.price)) && Number(row.price)>=0 && Number(row.price)<=999999;
@@ -348,7 +358,7 @@ function filteredBatchIndices(){
   (row.name+' '+row.variation+' '+row.sku+' '+row.author).toLowerCase().includes(q)).map(x=>x.i);
 }
 function initializeBatch(){
- selections.clear();b.batchSearch.value='';b.stockOnly.checked=false;
+ Object.values(queues).forEach(queue=>queue.clear());b.batchSearch.value='';b.stockOnly.checked=false;
  const categories=[...new Set(squareRows.map(x=>x.category))].sort((a,c)=>a.localeCompare(c));
  b.batchCategory.replaceChildren();
  for(const [value,label] of [['*','All categories'],...categories.map(c=>[c,c])]){
@@ -363,7 +373,7 @@ function initializeBatch(){
 function updateBatchControls(){
  const total=[...selections.values()].reduce((a,c)=>a+c,0);
  b.batchSummary.textContent=`${selections.size} products selected · ${total} labels${total>500?' — over 500-label limit':''}`;
- b.batchPrint.disabled=!printer||!selections.size||total>500||batchBusy||singleBusy||els.connect.disabled;
+ b.batchPrint.disabled=(format==="rectangle" && (!printer||els.connect.disabled))||!selections.size||total>500||batchBusy||singleBusy;
  if (printer) els.connect.disabled = batchBusy || singleBusy;
  b.batchStop.disabled=!batchBusy;
  b.batchSelect.disabled=b.batchClear.disabled=b.batchApplyCopies.disabled=batchBusy||!squareRows.length;
@@ -383,7 +393,13 @@ function renderBatchRows(){
   const checktd=document.createElement('td'),check=document.createElement('input');check.type='checkbox';check.checked=selections.has(i);check.dataset.invalid=String(!ok);
   check.setAttribute('aria-label','Select '+labelName(row));
   check.addEventListener('change',()=>{if(check.checked)selections.set(i,Number(b.batchCopies.value)||1);else selections.delete(i);renderBatchRows();});checktd.append(check);
-  const nametd=document.createElement('td'),main=document.createElement('span'),sub=document.createElement('small');main.textContent=labelName(row);sub.textContent=(row.sku||'NO SKU')+' · '+row.category+(row.stock!==null?' · stock '+row.stock:'')+(!ok?' · missing/invalid SKU or price':'');nametd.append(main,sub);
+  const nametd=document.createElement('td'),main=document.createElement('span'),sub=document.createElement('small');main.textContent=labelName(row);
+  if(format==='sleeve'||format==='circle'){
+   const view=document.createElement('button');
+   view.type='button';view.className='view-item';view.textContent='Preview';
+   view.onclick=()=>document.dispatchEvent(new CustomEvent('preview-row',{detail:row}));
+   main.append(view);
+  }sub.textContent=(row.sku||'NO SKU')+' · '+row.category+(row.stock!==null?' · stock '+row.stock:'')+(!ok?' · missing/invalid SKU or price':'');nametd.append(main,sub);
   const pricetd=document.createElement('td');pricetd.textContent=row.price?'$'+row.price:'—';
   const copytd=document.createElement('td'),copies=document.createElement('input');copies.type='number';copies.min='1';copies.max='20';copies.value=selections.get(i)||Number(b.batchCopies.value)||1;copies.dataset.invalid=String(!ok);copies.setAttribute('aria-label','Copies for '+labelName(row));
   copies.addEventListener('change',()=>{const value=Number(copies.value);if(!Number.isInteger(value)||value<1||value>20){copies.value=selections.get(i)||1;return;}if(selections.has(i))selections.set(i,value);updateBatchControls();});copytd.append(copies);
@@ -398,11 +414,15 @@ b.batchClear.addEventListener('click',()=>{selections.clear();renderBatchRows();
 b.batchApplyCopies.addEventListener('click',()=>{const copies=Number(b.batchCopies.value);if(!Number.isInteger(copies)||copies<1||copies>20){batchStatus('Copies must be 1–20.');return;}for(const i of selections.keys())selections.set(i,copies);renderBatchRows();});
 b.batchStop.addEventListener('click',()=>{stopRequested=true;batchStatus('Stop requested; finishing the current label.');});
 b.batchPrint.addEventListener('click',async()=>{
- if(!printer||batchBusy||singleBusy)return;
+ if((format==='rectangle'&&!printer)||batchBusy||singleBusy)return;
  const queue=[...selections.entries()].map(([i,copies])=>({row:squareRows[i],copies}));
  const total=queue.reduce((a,x)=>a+x.copies,0);
  if(total<1||total>500){batchStatus('Choose 1–500 labels.');return;}
  if(queue.some(x=>!printable(x.row)||!Number.isInteger(x.copies)||x.copies<1||x.copies>20)){batchStatus('Selection has invalid product data or copies.');return;}
+ if(format!=='rectangle'){
+   document.dispatchEvent(new CustomEvent('print-queue',{detail:queue}));
+   return;
+ }
  if(!window.confirm(`Send ${total} labels for ${queue.length} products to your DYMO 550? Check the loaded 30336 roll first.`))return;
  const typography=labelTypography();
  batchBusy=true;stopRequested=false;els.print.disabled=true;updateBatchControls();
@@ -426,3 +446,5 @@ b.batchPrint.addEventListener('click',async()=>{
  finally{els.name.value=original.name;els.price.value=original.price;els.sku.value=original.sku;batchBusy=false;els.connect.disabled=false;render();updateBatchControls();}
 });
 initializeBatch();
+
+document.addEventListener('queue-ready',updateBatchControls);

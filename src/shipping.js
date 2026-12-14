@@ -12,6 +12,32 @@ const preview = byId('shippingPreview');
 const save = byId('saveShipping');
 let revision = 0;
 let output;
+const review=byId('reviewPage');
+let sheets=[];
+let pending=[];
+function renderQueue(){
+  const list=byId('pdfList');
+  list.replaceChildren();
+  byId('shippingQueue').hidden=!pending.length;
+  fileInput.hidden=!!pending.length;
+  byId('queueCount').textContent=pending.length+' / 20 PDFs';
+  byId('addPDFs').disabled=pending.length>=20;
+  pending.forEach((file,index)=>{
+    const row=document.createElement('li');
+    const remove=document.createElement('button');
+    remove.type='button';
+    remove.textContent='Remove';
+    remove.className='view-item';
+    remove.setAttribute('aria-label','Remove '+file.name);
+    remove.onclick=()=>{pending.splice(index,1);renderQueue();refresh();};
+    row.append(file.name+' ',remove);list.append(row);
+  });
+}
+function reviewSheet(){
+  const sheet=sheets[review.selectedIndex];
+  if(sheet)showSheet(sheet,placement.value==='extended'?'4 × 7 inch preview':'4 × 6 inch preview');
+}
+review.onchange=reviewSheet;
 let artwork;
 
 function status(message, problem = false) {
@@ -84,13 +110,26 @@ async function refresh() {
   const position = placement.value;
   const extended = position === 'extended';
   byId('confirmArea').hidden = extended;
-  const file = fileInput.files[0];
+  const files = pending.slice();
+  review.replaceChildren();
+  byId('reviewPages').hidden=true;
+  sheets=[];
+  save.textContent=files.length>1?'Download batch PDF':'Download branded PDF';
+  let file;
+
   status('Preparing preview…');
   try {
     await artwork.decode();
     if (current !== revision) return;
     renderLogo();
-    if (!file) return status('Choose a PDF to preview the full shipping label.');
+    if (!files.length) return status('Choose a PDF to preview the full shipping label.');
+    if(files.length>20||files.reduce((n,f)=>n+f.size,0)>40*1024*1024)throw Error('Choose up to 20 labels totaling 40 MB or less.');
+    const combined=await PDFDocument.create();
+    const fingerprints=new Set(), previews=[];
+    let result;
+    for(file of files){
+    if(current!==revision)return;
+    status('Checking label '+(previews.length+1)+' of '+files.length+'…');
     if (file.size > 15*1024*1024) throw Error('Choose a PDF smaller than 15 MB.');
     const bytes = new Uint8Array(await file.arrayBuffer());
     const doc = await PDFDocument.load(bytes,{updateMetadata:false});
@@ -106,6 +145,13 @@ async function refresh() {
     if (current !== revision) return;
     if (original.width !== 1200 || original.height !== 1800) throw Error('Export a 4 × 6 inch label at actual size.');
     showSheet(original,'Original label');
+    if(files.length>1){
+      const pixels=original.getContext('2d').getImageData(0,0,1200,1800).data;
+      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',pixels));
+      const key=hash.join('.');
+      if(fingerprints.has(key))throw Error('Duplicate shipping label. Remove the duplicate and try again.');
+      fingerprints.add(key);
+    }
     // Use PDF points. Extend the lower edge without moving any postal content.
     const dots = 300/72;
     function logoArea(width) {
@@ -145,25 +191,43 @@ async function refresh() {
       line('Shadows & Sweethearts',title,14,12,rgb(.10,.18,.26));
       line('THRILLER & ROMANCE BOOKSHOP',sub,7,2,rgb(.49,.13,.16));
     }
-    const result = await doc.save();
+    result = await doc.save();
     const sheet = await raster(result);
     if (current !== revision) return;
-    showSheet(sheet,extended?'4 × 7 inch preview':'4 × 6 inch preview');
+    previews.push(sheet);
+    if(files.length>1){
+      const [copy]=await combined.copyPages(doc,[0]);
+      combined.addPage(copy);
+    }
+    }
+    if(files.length>1)result=await combined.save();
+    if(current!==revision)return;
+    sheets=previews;
+    files.forEach((f,i)=>review.add(new Option((i+1)+' · '+f.name,i)));
+    byId('reviewPages').hidden=files.length<2;
+    reviewSheet();
     output = new Blob([result],{type:'application/pdf'});
     status(extended?'The logo sits below the original 4 × 6 label. Print on 4 × 7 stock.':
       'Review the logo placement and confirm your provider permits this area before downloading.');
     updateSave();
   } catch (error) {
-    if (current === revision) status(error.message || 'Choose an unlocked shipping label PDF.',true);
+    if (current === revision) status((file && files.length>1?file.name+' — ':'')+(error.message || 'Choose an unlocked shipping label PDF.'),true);
   }
 }
 
 export function startShipping(image) {
   artwork = image;
-  fileInput.onchange = placement.onchange = byId('shippingInk').onchange = refresh;
+  byId('addPDFs').onclick=()=>fileInput.click();
+  fileInput.onchange=()=>{
+    pending.push(...fileInput.files);
+    fileInput.value='';
+    renderQueue();
+    refresh();
+  };
+  placement.onchange = byId('shippingInk').onchange = refresh;
   approved.onchange = updateSave;
   byId('clearShipping').onclick = () => {
-    fileInput.value = '';
+    pending=[];renderQueue();fileInput.value = '';
     refresh();
   };
   save.onclick = () => {
