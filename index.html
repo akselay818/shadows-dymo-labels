@@ -26,7 +26,7 @@
 <p class="hint">Omnibus fills author and format for single labels and batches. Blank fields stay empty.</p>
 <div class="twocol"><div><label for="price">Price ($)</label><input id="price" type="number" min="0" step="0.01" value="22.99"/></div><div><label for="qty">Copies</label><input id="qty" type="number" min="1" max="20" step="1" value="1"/></div></div>
 <label for="sku">SKU / barcode value</label><input id="sku" maxlength="32" value="9781950228850"/><p class="hint">Prints a real Code 128 barcode that encodes your exact SKU. Use the exact ISBN or SKU from Omnibus.</p>
-<label hidden id="brandField" class="check"><input id="brand" type="checkbox" checked/> Show bookstore name</label>
+<label id="brandField" class="check"><input id="brand" type="checkbox" checked/> Show bookstore name</label>
 <div class="buttons"><button id="connect" type="button">Connect DYMO 550</button><button id="print" class="accent" type="button" disabled>Print label</button></div>
 <p id="status" role="status" aria-live="polite">Generating preview…</p><p class="hint">Your product information stays in this browser tab. This app doesn't send inventory data to a server.</p></section>
 <section id="batchPanel" class="panel batch-panel"><h2>Batch print by category</h2>

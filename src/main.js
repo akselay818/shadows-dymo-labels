@@ -184,6 +184,7 @@ const textSizes = {
 
 function labelTypography() {
  return {
+  branded:els.brand.checked,
   book:els.rectStyle.value==='book',
   ...presets()[els.labelTextSize.value],
   name: Number(els.nameFontSize.value),
@@ -226,6 +227,13 @@ function drawBook(name,sku,price,type,author,binding){
  ctx.textAlign='left';
  ctx.font='700 '+type.price+'px Arial';
  ctx.fillText(price,inset,220,width);
+ if(type.branded){
+  ctx.save();
+  ctx.textAlign='right';
+  ctx.font='700 20px Arial';
+  ctx.fillText('SHADOWS & SWEETHEARTS',W-inset,220,320);
+  ctx.restore();
+ }
  line(binding,256,24);
 }
 function render(typography = labelTypography()){
@@ -373,7 +381,6 @@ for (const field of [els.priceFontSize,els.barcodeWidth,els.barcodeHeight]) {
 els.rectStyle.onchange=()=>{
  const book=els.rectStyle.value==='book';
  document.getElementById('bookFields').hidden=!book;
- document.getElementById('brandField').hidden=book;
  els.priceFontSize.max=book?34:68;
  els.barcodeHeight.value=book?74:52;
  els.barcodeWidth.value=book?3:2;
