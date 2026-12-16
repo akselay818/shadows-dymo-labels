@@ -132,7 +132,7 @@
     <label for="circleTop">Top line</label>
     <input id="circleTop" maxlength="48" value="SHADOWS &amp; SWEETHEARTS">
     <label for="circleTitle">Main text</label>
-    <input id="circleTitle" maxlength="100" value="Kindle Paperwhite">
+    <input id="circleTitle" maxlength="100" value="Paperwhite 12th Gen / Colorsoft">
     <label for="circleBottom">Details or price</label>
     <input id="circleBottom" maxlength="64" value="7″ · 2024">
     <label for="circleSku">SKU for Code 128 barcode (optional)</label>
@@ -421,6 +421,11 @@
     drawLine(sku,482,20,342);
   }
 
+  function sharedKindle(sku, detail) {
+    return /^KC-.*-PW12(?:-|$)/i.test(sku) ||
+      /Paperwhite\s+12th|Colorsoft\s*(?:\(\s*)?2024/i.test(detail);
+  }
+
   function drawCircle() {
     pen.clearRect(0,0,600,600);
     pen.fillStyle = '#fff';
@@ -437,8 +442,15 @@
     if (!title && !top && !bottom && !sku) throw Error('Enter text or a barcode to print.');
     drawLine(top,124,24,350);
     if (top) pen.fillRect(250,158,100,3);
-    drawTitle(title,sku ? 246 : 300,sku ? 144 : 244);
-    drawLine(bottom,sku ? 433 : 462,+byId('detailSize').value,sku ? 434 : 360);
+    const shared = /^Paperwhite 12th Gen \/ Colorsoft · 7″ · 2024(?: · |$)/.test(bottom);
+    if (shared) {
+      drawTitle(title,sku ? 222 : 284,sku ? 102 : 196);
+      drawLine('Paperwhite 12th Gen / Colorsoft',sku ? 299 : 410,30,490);
+      drawLine(bottom.split(' · ').slice(1).join(' · '),sku ? 433 : 462,+byId('detailSize').value,sku ? 434 : 360);
+    } else {
+      drawTitle(title,sku ? 246 : 300,sku ? 144 : 244);
+      drawLine(bottom,sku ? 433 : 462,+byId('detailSize').value,sku ? 434 : 360);
+    }
     if (sku) drawBarcode(sku);
     canvas.setAttribute('aria-label',[top,title,bottom,sku].filter(Boolean).join(' · '));
   }
@@ -497,7 +509,7 @@
       byId('sleeveSku').value = sku;
     } else {
       byId('circleTitle').value = name;
-      byId('circleBottom').value = [detail, price && '$'+price].filter(Boolean).join(' · ');
+      byId('circleBottom').value = [sharedKindle(sku,detail) ? 'Paperwhite 12th Gen / Colorsoft · 7″ · 2024' : detail, price && '$'+price].filter(Boolean).join(' · ');
       byId('circleSku').value = sku;
     }
   }
@@ -531,7 +543,7 @@
       return;
     }
     byId('circleTitle').value = text('name');
-    byId('circleBottom').value = text('price') ? '$' + Number(text('price')).toFixed(2) : '';
+    byId('circleBottom').value = [sharedKindle(text('sku'),text('bookFormat')) && 'Paperwhite 12th Gen / Colorsoft · 7″ · 2024', text('price') && '$' + Number(text('price')).toFixed(2)].filter(Boolean).join(' · ');
     byId('circleSku').value = text('sku');
     drawLabel();
   };
