@@ -40,7 +40,8 @@ function parseInventoryCsv(text){
  const authorCol=omnibus?col('author'):-1;
  const categoryCol=col('category','categories','reporting category');
  // Square exports may contain separate per-location current quantity columns.
- const stockCols=heads.map((h,i)=>({h,i})).filter(x=>/^(current quantity|current stock|quantity on hand|on hand)(\s|$)/.test(x.h)).map(x=>x.i);
+ const exactOnHand=col('on hand');
+ const stockCols=omnibus&&exactOnHand>=0?[exactOnHand]:heads.map((h,i)=>({h,i})).filter(x=>/^(current quantity|current stock|quantity on hand|on hand)(\s|$)/.test(x.h)).map(x=>x.i);
  const priceCol=heads.findIndex(h=>h==='price');
  const otherPriceCols=heads.map((h,i)=>({h,i})).filter(x=>/^price\s*[([]/.test(x.h)).map(x=>x.i);
  const priceCols=[priceCol,...otherPriceCols].filter(i=>i>=0);
@@ -98,9 +99,11 @@ sq.useSquare.addEventListener('click',()=>{
  const selection = new CustomEvent('square-product', {bubbles:true, cancelable:true, detail:row});
  if (!sq.useSquare.dispatchEvent(selection)) return;
  loadRectangle(row);
+ const copies=stockCopies(row);
+ els.qty.value=String(copies);
  render();
  const missing=[!row.sku&&'SKU',!row.price&&'price'].filter(Boolean);
- setStatus(missing.length?`Selected ${row.name}. Item is missing ${missing.join(' and ')}; enter before printing.`:`Selected ${row.name}. Review the label and print when ready.`);
+ setStatus(missing.length?`Selected ${row.name}. Item is missing ${missing.join(' and ')}; enter before printing.`:`Selected ${row.name}. ${copies>500?'Stock exceeds the 500-label limit; reduce copies before printing.':copies>0?copies+' copies from stock; review before printing.':'No positive whole-number stock quantity; enter copies manually if needed.'}`);
 });
 
 let printer = null;
@@ -324,7 +327,8 @@ function labelRaster() {
 async function print(){
  if(!printer||batchBusy||singleBusy||!render())return;
  const count=Number(els.qty.value);
- if(!Number.isInteger(count)||count<1||count>20){setStatus('Copies must be between 1 and 20.');return;}
+ if(!Number.isInteger(count)||count<1||count>500){setStatus('Copies must be between 1 and 500.');return;}
+ if(count>20&&!window.confirm(`Print ${count} labels? Check the loaded roll first.`))return;
  const image=labelRaster();
  singleBusy=true;
  updateBatchControls();
@@ -403,11 +407,20 @@ if(!navigator.usb){setStatus('Chrome WebUSB is unavailable. Open the hosted HTTP
 // as the already-working single-label printer. It makes no Square API calls.
 const b=Object.fromEntries(['batchCategory','batchSearch','stockOnly','batchStockHelp','batchSelect','batchClear','batchCopies','batchApplyCopies','batchRows','batchSummary','batchPrint','batchStop','batchStatus'].map(id=>[id,document.getElementById(id)]));
 const queues = {rectangle:new Map(),circle:new Map(),sleeve:new Map(),logo:new Map()};
+const overrides = {rectangle:new Map(),circle:new Map(),sleeve:new Map(),logo:new Map()};
+// An unknown, zero, negative or fractional quantity must never create an automatic label.
+function stockCopies(row){return Number.isSafeInteger(row.stock)&&row.stock>0?row.stock:0;}
+const rowLimit=()=>format==='logo'?20:500;
+const defaultCopies=(i)=>overrides[format].get(i)??(format==='logo'?(Number(b.batchCopies.value)||1):stockCopies(squareRows[i]));
+els.qty.max='500';els.qty.min='0';
 let format='rectangle', selections=queues.rectangle;
 document.addEventListener('label-format',event=>{
  format=event.detail;
  selections=queues[format];
  b.batchStop.hidden=format!=='rectangle';
+ b.batchCopies.max=String(rowLimit());
+ if(Number(b.batchCopies.value)>rowLimit())b.batchCopies.value='1';
+ updateStockHelp();
  batchStatus(format==='rectangle' ? (printer?'DYMO connected.':'Connect DYMO 550 in Product details before batch printing.') :
   format==='logo'?'Each copy prints the same packaging logo.':'Print at actual size with margins and headers off.');
  renderBatchRows();
@@ -425,7 +438,7 @@ function filteredBatchIndices(){
   (row.name+' '+row.variation+' '+row.sku+' '+row.author).toLowerCase().includes(q)).map(x=>x.i);
 }
 function initializeBatch(){
- Object.values(queues).forEach(queue=>queue.clear());b.batchSearch.value='';b.stockOnly.checked=false;
+ Object.values(queues).forEach(queue=>queue.clear());Object.values(overrides).forEach(queue=>queue.clear());b.batchSearch.value='';b.stockOnly.checked=false;
  const categories=[...new Set(squareRows.map(x=>x.category))].sort((a,c)=>a.localeCompare(c));
  b.batchCategory.replaceChildren();
  for(const [value,label] of [['*','All categories'],...categories.map(c=>[c,c])]){
@@ -433,14 +446,17 @@ function initializeBatch(){
  }
  const hasStock=squareRows.some(row=>row.stock!==null);
  b.stockOnly.disabled=!hasStock;
- b.batchStockHelp.textContent=hasStock?'Only in stock uses quantities from the imported CSV. Products without a readable quantity are excluded.':'No usable stock quantities were found in this CSV.';
+ updateStockHelp();
  b.batchCategory.disabled=b.batchSearch.disabled=b.batchSelect.disabled=b.batchClear.disabled=b.batchApplyCopies.disabled=!squareRows.length;
  renderBatchRows();
+}
+function updateStockHelp(){
+ b.batchStockHelp.textContent=format==='logo'?'Packaging sticker copies are manual.':squareRows.some(row=>row.stock!==null)?'Copies default to On hand. Zero, unknown or non-whole stock defaults to 0. Edit a row to override and select it; 0 removes it. Only in stock filters the list.':'No readable stock quantities found. Enter copies manually for each product.';
 }
 function updateBatchControls(){
  const total=[...selections.values()].reduce((a,c)=>a+c,0);
  b.batchSummary.textContent=`${selections.size} products selected · ${total} labels${total>500?' — over 500-label limit':''}`;
- b.batchPrint.disabled=(format==="rectangle" && (!printer||els.connect.disabled))||!selections.size||total>500||batchBusy||singleBusy;
+ b.batchPrint.disabled=(format==="rectangle" && (!printer||els.connect.disabled))||!selections.size||total<1||total>500||[...selections.values()].some(n=>!Number.isInteger(n)||n<1||n>rowLimit())||batchBusy||singleBusy;
  if (printer) els.connect.disabled = batchBusy || singleBusy;
  b.batchStop.disabled=!batchBusy;
  b.batchSelect.disabled=b.batchClear.disabled=b.batchApplyCopies.disabled=batchBusy||!squareRows.length;
@@ -459,7 +475,7 @@ function renderBatchRows(){
   const tr=document.createElement('tr');if(!ok)tr.className='invalid';
   const checktd=document.createElement('td'),check=document.createElement('input');check.type='checkbox';check.checked=selections.has(i);check.dataset.invalid=String(!ok);
   check.setAttribute('aria-label','Select '+labelName(row));
-  check.addEventListener('change',()=>{if(check.checked)selections.set(i,Number(b.batchCopies.value)||1);else selections.delete(i);renderBatchRows();});checktd.append(check);
+  check.addEventListener('change',()=>{if(check.checked){const n=defaultCopies(i);if(n>0)selections.set(i,n);else batchStatus('Enter a positive copy quantity to select an item with no stock.');}else selections.delete(i);renderBatchRows();});checktd.append(check);
   const nametd=document.createElement('td'),main=document.createElement('span'),sub=document.createElement('small');main.textContent=labelName(row);
   if(format!=='logo'){
    const view=document.createElement('button');
@@ -468,24 +484,24 @@ function renderBatchRows(){
    main.append(view);
   }sub.textContent=(row.sku||'NO SKU')+' · '+row.category+(row.stock!==null?' · stock '+row.stock:'')+(!ok?' · missing/invalid SKU or price':'');nametd.append(main,sub);
   const pricetd=document.createElement('td');pricetd.textContent=row.price?'$'+row.price:'—';
-  const copytd=document.createElement('td'),copies=document.createElement('input');copies.type='number';copies.min='1';copies.max='20';copies.value=selections.get(i)||Number(b.batchCopies.value)||1;copies.dataset.invalid=String(!ok);copies.setAttribute('aria-label','Copies for '+labelName(row));
-  copies.addEventListener('change',()=>{const value=Number(copies.value);if(!Number.isInteger(value)||value<1||value>20){copies.value=selections.get(i)||1;return;}if(selections.has(i))selections.set(i,value);updateBatchControls();});copytd.append(copies);
+  const copytd=document.createElement('td'),copies=document.createElement('input');copies.type='number';copies.min=format==='logo'?'1':'0';copies.max=String(rowLimit());copies.value=selections.get(i)??defaultCopies(i);copies.dataset.invalid=String(!ok);copies.setAttribute('aria-label','Copies for '+labelName(row));
+  copies.addEventListener('change',()=>{const value=Number(copies.value);if(copies.value.trim()===''||!Number.isInteger(value)||value<(format==='logo'?1:0)||value>rowLimit()){copies.value=selections.get(i)??defaultCopies(i);batchStatus('Enter a whole number within the copy limit.');return;}overrides[format].set(i,value);if(format==='logo'){if(selections.has(i))selections.set(i,value);}else if(value===0)selections.delete(i);else selections.set(i,value);check.checked=selections.has(i);updateBatchControls();});copytd.append(copies);
   tr.append(checktd,nametd,pricetd,copytd);b.batchRows.append(tr);
  }
  if(indices.length>400){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=4;td.textContent=`Showing first 400 of ${indices.length} matching products. Narrow the search to view additional items. “Select all filtered” includes all matching valid items.`;tr.append(td);b.batchRows.append(tr);}
  updateBatchControls();
 }
 b.batchCategory.addEventListener('change',renderBatchRows);b.batchSearch.addEventListener('input',renderBatchRows);b.stockOnly.addEventListener('change',renderBatchRows);
-b.batchSelect.addEventListener('click',()=>{const copies=Number(b.batchCopies.value);if(!Number.isInteger(copies)||copies<1||copies>20){batchStatus('Copies must be 1–20.');return;}for(const i of filteredBatchIndices())if(printable(squareRows[i]))selections.set(i,copies);renderBatchRows();});
-b.batchClear.addEventListener('click',()=>{selections.clear();renderBatchRows();});
-b.batchApplyCopies.addEventListener('click',()=>{const copies=Number(b.batchCopies.value);if(!Number.isInteger(copies)||copies<1||copies>20){batchStatus('Copies must be 1–20.');return;}for(const i of selections.keys())selections.set(i,copies);renderBatchRows();});
+b.batchSelect.addEventListener('click',()=>{for(const i of filteredBatchIndices()){if(!printable(squareRows[i])||selections.has(i))continue;const n=defaultCopies(i);if(Number.isSafeInteger(n)&&n>0&&(format!=='logo'||n<=rowLimit()))selections.set(i,n);}renderBatchRows();});
+b.batchClear.addEventListener('click',()=>{selections.clear();overrides[format].clear();renderBatchRows();});
+b.batchApplyCopies.addEventListener('click',()=>{const copies=Number(b.batchCopies.value);if(!Number.isInteger(copies)||copies<1||copies>rowLimit()){batchStatus(`Copies must be 1–${rowLimit()}.`);return;}for(const i of selections.keys()){selections.set(i,copies);overrides[format].set(i,copies);}renderBatchRows();});
 b.batchStop.addEventListener('click',()=>{stopRequested=true;batchStatus('Stop requested; finishing the current label.');});
 b.batchPrint.addEventListener('click',async()=>{
  if((format==='rectangle'&&!printer)||batchBusy||singleBusy)return;
  const queue=[...selections.entries()].map(([i,copies])=>({row:squareRows[i],copies}));
  const total=queue.reduce((a,x)=>a+x.copies,0);
  if(total<1||total>500){batchStatus('Choose 1–500 labels.');return;}
- if(queue.some(x=>!printable(x.row)||!Number.isInteger(x.copies)||x.copies<1||x.copies>20)){batchStatus('Selection has invalid product data or copies.');return;}
+ if(queue.some(x=>!printable(x.row)||!Number.isInteger(x.copies)||x.copies<1||x.copies>rowLimit())){batchStatus('Selection has invalid product data or copies.');return;}
  if(format!=='rectangle'){
    document.dispatchEvent(new CustomEvent('print-queue',{detail:queue}));
    return;
