@@ -230,14 +230,11 @@ function drawBook(name,sku,price,type,author,binding){
  ctx.textAlign='left';
  ctx.font='700 '+type.price+'px Arial';
  ctx.fillText(price,inset,220,width);
+ line(binding,type.branded ? 249 : 256,24);
  if(type.branded){
-  ctx.save();
-  ctx.textAlign='right';
   ctx.font='700 20px Arial';
-  ctx.fillText('SHADOWS & SWEETHEARTS',W-inset,220,320);
-  ctx.restore();
+  ctx.fillText('SHADOWS & SWEETHEARTS',inset,binding ? 275 : 249,width);
  }
- line(binding,256,24);
 }
 function render(typography = labelTypography()){
  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,W,H);
