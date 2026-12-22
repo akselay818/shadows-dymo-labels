@@ -6,7 +6,7 @@
 <button id="circleTab" aria-pressed="false">Round · 2 in</button>
 <button id="sleeveTab" aria-pressed="false">Sleeve tag · 2 × 2 in</button>
 <button id="logoTab" aria-pressed="false">Packaging logo · 2 in</button>
-<button id="shippingTab" aria-pressed="false">Shipping label</button>
+<button id="shippingTab" aria-pressed="false">Shipping label</button><button id="bridgeOpen" type="button">USPS batches</button>
 </div></header>
 <main><section class="panel" id="rectangleImport"><h2>Import Omnibus inventory (CSV)</h2>
 <div id="squareImporter">
@@ -604,4 +604,125 @@
   };
 </script>
 <footer>Unofficial in-house label tool · Uses thermal-label open-source WebUSB driver · Not affiliated with DYMO.</footer>
-</div><script type="module" src="./src/main.js"></script></body></html>
+</div><script type="module" src="./src/main.js"></script><dialog id="bridgeWin" style="border:1px solid #c2a460;border-radius:16px;background:#f7f4ec;width:95vw;height:90vh;padding:10px"><button type="button" style="float:right" id="bridgeClose">Back to labels</button><iframe title="Shipping CSV converter" style="width:100%;height:calc(100% - 58px);border:none" srcdoc="&lt;!doctype html&gt;&lt;html lang=&quot;en&quot;&gt;&lt;meta charset=utf-8&gt;&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;&lt;title&gt;S&amp;S · USPS batches&lt;/title&gt;
+&lt;style&gt;
+*{box-sizing:border-box}body{background:#f7f4ec;color:#192e41;font:16px/1.5 system-ui;margin:auto;max-width:1180px;padding:24px}small{letter-spacing:2px;color:#843345;font-weight:bold}h1,h2{font-family:Georgia;margin:8px 0}p{margin:8px 0 16px}section{background:white;padding:20px;border:1px solid #dfd7c5;border-radius:15px;margin:16px 0}button,select,input{font:inherit;border:1px solid #c5bcac;padding:9px;border-radius:7px;max-width:100%;background:white;color:inherit}button{cursor:pointer;font-weight:600}button[aria-pressed=true],#save{background:#20364a;color:white}button:disabled{opacity:.45;cursor:default}label{display:block;font-size:14px;font-weight:600}select{display:block;width:100%}#map{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px}#grid{overflow:auto;max-height:48vh}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left;white-space:nowrap}th{position:sticky;top:0;background:#f6f2e9}td input{width:160px}td input.wide{width:265px}.bad,#err{color:#97263f}.bad{background:#fff3ef}#status{font-weight:bold}nav{display:flex;flex-wrap:wrap;gap:6px}a{color:#873143}summary{cursor:pointer;font-weight:600}input[type=file]{margin-top:6px}#reset{margin-left:auto}
+&lt;/style&gt;
+&lt;small&gt;SHADOWS &amp;amp; SWEETHEARTS&lt;/small&gt;&lt;h1&gt;USPS shipping batches&lt;/h1&gt;
+&lt;p&gt;Files stay in this window. No postage purchases, customer emails or stock changes.&lt;/p&gt;
+&lt;nav&gt;&lt;button id=&quot;out&quot; aria-pressed=&quot;true&quot;&gt;1 · Omnibus → USPS&lt;/button&gt;&lt;button id=&quot;back&quot; aria-pressed=&quot;false&quot;&gt;2 · USPS → Omnibus&lt;/button&gt;&lt;button id=&quot;reset&quot;&gt;Clear files&lt;/button&gt;&lt;/nav&gt;
+&lt;section&gt;&lt;h2 id=&quot;title&quot;&gt;&lt;/h2&gt;&lt;p id=&quot;how&quot;&gt;&lt;/p&gt;
+&lt;label id=&quot;source&quot;&gt;Omnibus shipping CSV&lt;/label&gt;&lt;input type=file accept=&quot;.csv,.txt&quot; id=&quot;file&quot; aria-labelledby=&quot;source&quot;&gt;
+&lt;p id=&quot;err&quot; role=alert&gt;&lt;/p&gt;
+&lt;details id=&quot;mapping&quot; hidden&gt;&lt;summary&gt;Check column mapping&lt;/summary&gt;&lt;p&gt;Choose the matching source column or type missing values in the table. Use one file per service.&lt;/p&gt;&lt;div id=&quot;map&quot;&gt;&lt;/div&gt;&lt;p&gt;Changing mappings rebuilds the table from the original file and clears row edits.&lt;/p&gt;&lt;/details&gt;
+&lt;/section&gt;
+&lt;section id=&quot;review&quot; hidden&gt;&lt;h2&gt;Check every package&lt;/h2&gt;&lt;p id=&quot;note&quot;&gt;&lt;/p&gt;&lt;div id=&quot;grid&quot;&gt;&lt;/div&gt;&lt;p id=&quot;status&quot; aria-live=&quot;polite&quot;&gt;&lt;/p&gt;&lt;label&gt;&lt;input type=checkbox id=&quot;check&quot;&gt; I verified each selected package against its order and label.&lt;/label&gt;&lt;br&gt;&lt;button id=&quot;save&quot; disabled&gt;Download CSV&lt;/button&gt;&lt;/section&gt;
+&lt;section&gt;&lt;h2&gt;Keep the package number&lt;/h2&gt;
+&lt;p&gt;Use the exact R1234-1 or SUB567 reference. Keep the original export. Never match by row order, name or ZIP alone. If a reference is missing from USPS history, verify the purchased label against the original order before entering it manually.&lt;/p&gt;
+&lt;p&gt;Keep your CSVs out of Excel to protect tracking numbers and leading zeros. This tool handles domestic single-package rows. For international or customs shipments use the carrier workflow.&lt;/p&gt;
+&lt;a href=&quot;https://omnibus.edelweiss.plus/special-orders&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;Omnibus Reservations ↗&lt;/a&gt;&lt;/section&gt;
+&lt;script&gt;
+const $=id=&gt;document.getElementById(id);
+const ID=[&#x27;Order ID&#x27;,&#x27;Rubber Stamp 2&#x27;,&#x27;Package ID&#x27;,&#x27;Package Number&#x27;,&#x27;Package Reference&#x27;,&#x27;Order Number&#x27;,&#x27;Reference Number&#x27;,&#x27;Reference ID&#x27;,&#x27;Reference&#x27;,&#x27;Customer Reference&#x27;,&#x27;Label Reference&#x27;,&#x27;Order #&#x27;,&#x27;Order No&#x27;,&#x27;Custom Reference&#x27;,&#x27;Reference 1&#x27;,&#x27;OrderID&#x27;];
+const outbound=[ID,[&#x27;Recipient Name&#x27;,&#x27;Name&#x27;,&#x27;Full Name&#x27;,&#x27;Ship To Name&#x27;,&#x27;To Name&#x27;,&#x27;Recipient&#x27;,&#x27;Ship To&#x27;,&#x27;Ship Name&#x27;],[&#x27;Recipient Company&#x27;,&#x27;Company&#x27;,&#x27;Company Name&#x27;,&#x27;Organization&#x27;],[&#x27;Recipient Address 1&#x27;,&#x27;Address&#x27;,&#x27;Address 1&#x27;,&#x27;Address Line 1&#x27;,&#x27;Street&#x27;,&#x27;Street 1&#x27;,&#x27;Street Address&#x27;,&#x27;Ship To Address 1&#x27;,&#x27;Recipient Address&#x27;],[&#x27;Recipient Address 2&#x27;,&#x27;Address 2&#x27;,&#x27;Address Line 2&#x27;,&#x27;Street 2&#x27;,&#x27;Apt&#x27;,&#x27;Unit&#x27;,&#x27;Ship To Address 2&#x27;],[&#x27;Recipient City&#x27;,&#x27;City&#x27;,&#x27;Town&#x27;,&#x27;Ship To City&#x27;],[&#x27;Recipient State&#x27;,&#x27;State&#x27;,&#x27;State/Province&#x27;,&#x27;Province&#x27;,&#x27;Ship To State&#x27;],[&#x27;Recipient ZIP Code&#x27;,&#x27;Zip&#x27;,&#x27;ZIP Code&#x27;,&#x27;Postal Code&#x27;,&#x27;Zip/Postal Code&#x27;,&#x27;Ship To Zip&#x27;],[&#x27;Country&#x27;,&#x27;Country Code&#x27;,&#x27;Recipient Country&#x27;,&#x27;Ship To Country&#x27;],[&#x27;Weight (oz)&#x27;,&#x27;Weight Ounces&#x27;,&#x27;Ounces&#x27;,&#x27;Total Weight (oz)&#x27;,&#x27;Weight in ounces&#x27;],[&#x27;Weight (lb)&#x27;,&#x27;Weight (lbs)&#x27;,&#x27;Pounds&#x27;,&#x27;Weight Pounds&#x27;,&#x27;Weight in pounds&#x27;],[&#x27;Length (in)&#x27;,&#x27;Length&#x27;,&#x27;Length inches&#x27;],[&#x27;Width (in)&#x27;,&#x27;Width&#x27;,&#x27;Width inches&#x27;],[&#x27;Height (in)&#x27;,&#x27;Height&#x27;,&#x27;Height inches&#x27;],[&#x27;First Name&#x27;,&#x27;Recipient First Name&#x27;],[&#x27;Last Name&#x27;,&#x27;Recipient Last Name&#x27;],[&#x27;Shipping Method&#x27;,&#x27;Service&#x27;,&#x27;Shipping Service&#x27;,&#x27;Mail Class&#x27;]];
+const inbound=[ID,[&#x27;Tracking Number&#x27;,&#x27;Tracking&#x27;,&#x27;Tracking #&#x27;,&#x27;Tracking No&#x27;,&#x27;USPS Tracking Number&#x27;,&#x27;Label Number&#x27;,&#x27;Tracking ID&#x27;,&#x27;USPS Tracking #&#x27;],[&#x27;Status&#x27;,&#x27;Label Status&#x27;,&#x27;Shipment Status&#x27;,&#x27;Refund Status&#x27;],[&#x27;Recipient Name&#x27;,&#x27;Name&#x27;,&#x27;Ship To Name&#x27;,&#x27;Recipient&#x27;,&#x27;To Name&#x27;],[&#x27;Recipient ZIP Code&#x27;,&#x27;Zip Code&#x27;,&#x27;Zip&#x27;,&#x27;Destination ZIP Code&#x27;,&#x27;Postal Code&#x27;]];
+let mode=0,data=[],fields=[],rows=[],revision=0;
+function parse(s){
+s=s.replace(/^\uFEFF/,&#x27;&#x27;);if(s.includes(&#x27;\0&#x27;))throw Error(&#x27;Save as UTF-8 CSV.&#x27;);
+let delim=s.split(/[\r\n]/)[0].includes(&#x27;\t&#x27;)?&#x27;\t&#x27;:&#x27;,&#x27;,arr=[],r=[],v=&#x27;&#x27;,q=false,closed=false;
+for(let i=0;i&lt;=s.length;i++){
+let c=s[i]??&#x27;\n&#x27;;
+if(q){if(c===&#x27;&quot;&#x27;){if(s[i+1]===&#x27;&quot;&#x27;){v+=&#x27;&quot;&#x27;;i++}else{q=false;closed=true}}else v+=c;continue}
+if(c===delim||c===&#x27;\r&#x27;||c===&#x27;\n&#x27;){r.push(v.trim());v=&#x27;&#x27;;closed=false;if(c!==delim){if(r.some(Boolean))arr.push(r);r=[]}}
+else if(c===&#x27;&quot;&#x27;&amp;&amp;!v&amp;&amp;!closed)q=true;
+else if(c===&#x27;&quot;&#x27;||closed)throw Error(&#x27;Malformed CSV quoting. Use the original export.&#x27;);
+else v+=c
+}
+if(q||arr.length&lt;2||arr[0].length&lt;2||arr.some(x=&gt;x.length!==arr[0].length))throw Error(&#x27;Expected a header and complete comma-separated records. Check quotes and column counts.&#x27;);
+return arr
+}
+function clear(){
+$(&quot;source&quot;).textContent=mode?&quot;USPS Shipping History CSV&quot;:&quot;Omnibus shipping CSV&quot;;
+revision++;data=[];rows=[];$(&#x27;grid&#x27;).replaceChildren();$(&#x27;map&#x27;).replaceChildren();$(&#x27;file&#x27;).value=&#x27;&#x27;;$(&#x27;review&#x27;).hidden=$(&#x27;mapping&#x27;).hidden=true;$(&#x27;err&#x27;).textContent=&#x27;&#x27;;$(&#x27;check&#x27;).checked=false;$(&#x27;save&#x27;).disabled=true
+}
+function switchTo(m){clear();mode=m;fields=m?inbound:outbound;
+$(&#x27;out&#x27;).setAttribute(&#x27;aria-pressed&#x27;,!m);$(&#x27;back&#x27;).setAttribute(&#x27;aria-pressed&#x27;,!!m);
+$(&#x27;title&#x27;).textContent=m?&#x27;Return tracking to Omnibus&#x27;:&#x27;Prepare a Click-N-Ship batch&#x27;;
+$(&#x27;source&#x27;).textContent=m?&#x27;USPS Shipping History CSV&#x27;:&#x27;Omnibus shipping CSV&#x27;;
+$(&#x27;how&#x27;).textContent=m?&#x27;Export the purchased labels from USPS Shipping History. Select only current, valid labels. In Omnibus choose Shipping → Upload tracking and review its preview before applying. Avoid duplicate emails and inventory deductions.&#x27;:&#x27;In Reservations choose Shipping → Export for shipping. Load one shipping method at a time. In Click-N-Ship use New Label → File Upload, map the address fields and Order ID to an available order or reference field, then save the mapping. Verify the reference survives before batching.&#x27;;
+$(&#x27;note&#x27;).textContent=m?&#x27;Check the reference and tracking against each label. Recipient and status are for review only. Exclude old or unused labels.&#x27;:&#x27;Verify split names if USPS asks for separate first and last names. Enter packed weight in total ounces, or pounds plus remaining ounces. Verify service, packaging, sender and dimensions in USPS before payment. Service is shown for review only. Split mixed services into separate batches.&#x27;;
+$(&#x27;save&#x27;).textContent=m?&#x27;Download Omnibus tracking CSV&#x27;:&#x27;Download USPS mapping CSV&#x27;}
+$(&#x27;out&#x27;).onclick=()=&gt;{if(mode)switchTo(0)};$(&#x27;back&#x27;).onclick=()=&gt;{if(!mode)switchTo(1)};$(&#x27;reset&#x27;).onclick=clear;switchTo(0);
+const norm=s=&gt;s.toLowerCase().replace(/[^a-z0-9]/g,&#x27;&#x27;);
+const ref=/^(R\d+-\d+|SUB\d+)$/;
+$(&#x27;file&#x27;).onchange=async()=&gt;{
+let f=$(&#x27;file&#x27;).files[0];clear();if(!f)return;let rev=revision;
+try{
+if(f.size&gt;10000000)throw Error(&#x27;Split files larger than 10 MB.&#x27;);
+let bytes=await f.arrayBuffer();if(rev!==revision)return;
+data=parse(new TextDecoder(&#x27;utf-8&#x27;,{fatal:true}).decode(bytes));
+if(data.length&gt;2001)throw Error(&#x27;Split into batches of 2,000 or fewer.&#x27;);
+$(&#x27;source&#x27;).textContent=f.name+&#x27; · &#x27;+(data.length-1)+&#x27; rows&#x27;;
+fields.forEach((names,i)=&gt;{
+let l=document.createElement(&#x27;label&#x27;),sel=document.createElement(&#x27;select&#x27;);l.textContent=names[0];sel.add(new Option(&#x27;— Unmapped —&#x27;,&#x27;-1&#x27;));
+data[0].forEach((h,j)=&gt;sel.add(new Option((j+1)+&#x27; · &#x27;+h,j)));
+let k=names.map(n=&gt;data[0].findIndex(h=&gt;norm(h)===norm(n))).find(j=&gt;j&gt;=0);
+sel.value=k??-1;sel.onchange=render;l.append(sel);$(&#x27;map&#x27;).append(l)});
+$(&#x27;mapping&#x27;).hidden=false;$(&#x27;mapping&#x27;).open=true;render()
+}catch(e){$(&#x27;err&#x27;).textContent=e.message}
+};
+function render(){
+let ix=[...$(&#x27;map&#x27;).querySelectorAll(&#x27;select&#x27;)].map(s=&gt;Number(s.value)),t=document.createElement(&#x27;table&#x27;),h=t.createTHead().insertRow(),b=t.createTBody();
+let titles=mode?[&#x27;Order ID&#x27;,&#x27;Tracking Number&#x27;,&#x27;Status&#x27;,&#x27;Recipient&#x27;,&#x27;ZIP&#x27;]:[&#x27;Order ID&#x27;,&#x27;Recipient Name&#x27;,&#x27;Company&#x27;,&#x27;Address 1&#x27;,&#x27;Address 2&#x27;,&#x27;City&#x27;,&#x27;State&#x27;,&#x27;ZIP&#x27;,&#x27;Country&#x27;,&#x27;Total oz&#x27;,&#x27;Length&#x27;,&#x27;Width&#x27;,&#x27;Height&#x27;,&#x27;Service&#x27;];
+for(let n of [&#x27;Use&#x27;,&#x27;Review&#x27;,...titles]){let th=document.createElement(&#x27;th&#x27;);th.textContent=n;h.append(th)}
+rows=data.slice(1).map((r,i)=&gt;{
+let a=ix.map(j=&gt;r[j]||&#x27;&#x27;),tr=b.insertRow(),sel=document.createElement(&#x27;input&#x27;);sel.type=&#x27;checkbox&#x27;;sel.checked=!mode;sel.setAttribute(&#x27;aria-label&#x27;,&#x27;Include row &#x27;+(i+1));tr.insertCell().append(sel);let msg=tr.insertCell();
+let refs=[...new Set(r.filter((v,j)=&gt;ID.some(n=&gt;norm(n)===norm(data[0][j]))&amp;&amp;ref.test(v)))];
+if(!ref.test(a[0]))a[0]=refs.length===1?refs[0]:&#x27;&#x27;;
+if(mode)a[1]=a[1].replace(/[ -]/g,&#x27;&#x27;);
+else{
+a[1]=a[1]||[a[14],a[15]].filter(Boolean).join(&#x27; &#x27;);
+a[6]=a[6].toUpperCase();a[8]=a[8]||&#x27;US&#x27;;
+let oz=a[9],lb=a[10];a[9]=lb?String(Number(lb)*16+Number(oz)):oz;a.splice(10,1);a.splice(13,2)
+}
+let inputs=a.map((v,j)=&gt;{let x=document.createElement(&#x27;input&#x27;);x.value=v;x.setAttribute(&#x27;aria-label&#x27;,titles[j]+&#x27; row &#x27;+(i+1));if(mode&amp;&amp;j&gt;=2||!mode&amp;&amp;j===13)x.readOnly=true;if(j===1||j===3)x.className=&#x27;wide&#x27;;tr.insertCell().append(x);return x});
+return {inputs,sel,msg,tr,refs}
+});
+$(&#x27;grid&#x27;).replaceChildren(t);$(&#x27;review&#x27;).hidden=false;validate()
+}
+function validate(reset=true){
+if(reset)$(&#x27;check&#x27;).checked=false;
+let ids=new Map(),tracks=new Map(),methods=new Set(),valid=[],bad=0,count=0;
+for(let r of rows){r.v=r.inputs.map(x=&gt;x.value.trim());if(!r.sel.checked)continue;count++;let [id,num]=r.v;ids.set(id,(ids.get(id)||0)+1);tracks.set(num,(tracks.get(num)||0)+1);if(r.v[13])methods.add(r.v[13])}
+for(let {v,sel,msg,tr,refs} of rows){
+let [id,num]=v,why=&#x27;&#x27;;
+if(!sel.checked)why=&#x27;Excluded&#x27;;
+else if(!ref.test(id)||refs.length&gt;1||refs.length===1&amp;&amp;refs[0]!==id)why=&#x27;Check package ID&#x27;;
+else if(ids.get(id)&gt;1)why=&#x27;Duplicate ID&#x27;;
+else if(mode){
+if(!/^(?:\d{20,34}|[A-Z]{2}\d{9}US)$/.test(num))why=&#x27;Check tracking&#x27;;
+else if(tracks.get(num)&gt;1)why=&#x27;Duplicate tracking&#x27;;
+else if(/void|refund|cancel|expired|unpaid|deleted/i.test(v[2]))why=&#x27;Check label status&#x27;
+}else{
+if(v.some(x=&gt;/^[=+@-]|[\r\n]/.test(x))||num.split(/[,\s]+/).some(x=&gt;/^[=+@-]/.test(x)))why=&#x27;Unsafe field&#x27;;
+else if(!(num||v[2])||!v[3]||!v[5]||!/^[A-Z]{2}$/.test(v[6])||!/^\d{5}(-\d{4})?$/.test(v[7]))why=&#x27;Check address&#x27;;
+else if(!/^(US|USA|United States( of America)?)$/i.test(v[8]))why=&#x27;US only&#x27;;
+else if(!/^\d+(\.\d+)?$/.test(v[9])||+v[9]&lt;=0||+v[9]&gt;1120)why=&#x27;Check ounces&#x27;;
+else if(v.slice(10,13).some(Boolean)&amp;&amp;!v.slice(10,13).every(n=&gt;/^\d+(\.\d+)?$/.test(n)&amp;&amp;+n&gt;0))why=&#x27;Check dimensions&#x27;;
+else if(methods.size&gt;1)why=&#x27;Mixed services&#x27;
+}
+msg.textContent=why||&#x27;Ready&#x27;;tr.className=why&amp;&amp;sel.checked?&#x27;bad&#x27;:&#x27;&#x27;;
+if(sel.checked){if(why)bad++;else valid.push(mode?[id,num,&#x27;USPS&#x27;]:[...v.slice(0,8),&#x27;US&#x27;,Math.floor(+v[9]/16),+(+v[9]%16).toFixed(6),...v.slice(10,13),num.includes(&#x27;,&#x27;)?num.split(&#x27;,&#x27;).slice(1).join(&#x27; &#x27;).trim():num.split(/\s+/).slice(0,-1).join(&#x27; &#x27;),num.includes(&#x27;,&#x27;)?num.split(&#x27;,&#x27;)[0].trim():num.split(/\s+/).pop()])}
+}
+$(&#x27;status&#x27;).textContent=count+&#x27; selected · &#x27;+bad+&#x27; need review · &#x27;+(rows.length-count)+&#x27; excluded&#x27;;
+$(&#x27;save&#x27;).disabled=!count||!!bad||!$(&#x27;check&#x27;).checked;return valid
+}
+$(&#x27;grid&#x27;).oninput=()=&gt;validate();$(&#x27;check&#x27;).onchange=()=&gt;validate(false);
+$(&#x27;save&#x27;).onclick=()=&gt;{
+let a=validate(false);if($(&#x27;save&#x27;).disabled)return;
+a.unshift(mode?[&#x27;Order ID&#x27;,&#x27;Tracking Number&#x27;,&#x27;Carrier&#x27;]:[&#x27;Order ID&#x27;,&#x27;Recipient Name&#x27;,&#x27;Company&#x27;,&#x27;Address 1&#x27;,&#x27;Address 2&#x27;,&#x27;City&#x27;,&#x27;State&#x27;,&#x27;ZIP Code&#x27;,&#x27;Country&#x27;,&#x27;Pounds&#x27;,&#x27;Ounces&#x27;,&#x27;Length&#x27;,&#x27;Width&#x27;,&#x27;Height&#x27;,&#x27;First Name&#x27;,&#x27;Last Name&#x27;]);
+let csv=a.map(r=&gt;r.map(x=&gt;&#x27;&quot;&#x27;+String(x).replaceAll(&#x27;&quot;&#x27;,&#x27;&quot;&quot;&#x27;)+&#x27;&quot;&#x27;).join(&#x27;,&#x27;)).join(&#x27;\r\n&#x27;)+&#x27;\r\n&#x27;;
+let url=URL.createObjectURL(new Blob([csv],{type:&#x27;text/csv;charset=utf-8&#x27;})),link=document.createElement(&#x27;a&#x27;);link.download=(mode?&#x27;Omnibus-tracking&#x27;:&#x27;USPS-batch&#x27;)+&#x27;-&#x27;+Date.now()+&#x27;.csv&#x27;;link.href=url;link.click();setTimeout(()=&gt;URL.revokeObjectURL(url),5000);validate()
+}
+&lt;/script&gt;&lt;/html&gt;
+"></iframe></dialog><script>document.getElementById('bridgeOpen').onclick=()=>document.getElementById('bridgeWin').showModal();document.getElementById('bridgeClose').onclick=()=>document.getElementById('bridgeWin').close()</script></body></html>
