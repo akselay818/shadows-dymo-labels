@@ -417,7 +417,7 @@
     JsBarcode(bars,sku,{format:'CODE128',width:+byId('moduleSize').value||2,height:+byId('barSize').value,margin:0,displayValue:false});
     if (bars.width + 20*(+byId('moduleSize').value||2) > 536) throw Error('This barcode needs a wider label. Use the rectangle format.');
     pen.drawImage(bars,(600-bars.width)/2,328);
-    drawLine(sku,482,20,342);
+    drawLine(sku,328 + bars.height + 17,20,414);
   }
 
   function sharedKindle(sku, detail) {
@@ -445,10 +445,10 @@
     if (shared) {
       drawTitle(title,sku ? 222 : 284,sku ? 102 : 196);
       drawLine('Paperwhite 12th Gen / Colorsoft',sku ? 299 : 410,30,490);
-      drawLine(bottom.split(' · ').slice(1).join(' · '),sku ? 433 : 462,+byId('detailSize').value,sku ? 434 : 360);
+      drawLine(bottom.split(' · ').slice(1).join(' · '),sku ? 464 : 462,+byId('detailSize').value,sku ? 412 : 360);
     } else {
       drawTitle(title,sku ? 246 : 300,sku ? 144 : 244);
-      drawLine(bottom,sku ? 433 : 462,+byId('detailSize').value,sku ? 434 : 360);
+      drawLine(bottom,sku ? 464 : 462,+byId('detailSize').value,sku ? 412 : 360);
     }
     if (sku) drawBarcode(sku);
     canvas.setAttribute('aria-label',[top,title,bottom,sku].filter(Boolean).join(' · '));
