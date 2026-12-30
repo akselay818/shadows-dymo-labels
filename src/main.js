@@ -648,21 +648,25 @@ function setupBlindDate() {
     // Reserve the full band plus clearance for small shifts in placement.
     const room=wide()?Math.floor(h/2):split?392:Math.floor((h-711)/2);
     const compact=room<280, roomy=room>=380;
-    const brandY=compact?68:roomy?87:80;
+    const brandY=compact?66:roomy?81:76;
     type('S H A D O W S   &   S W E E T H E A R T S',m,brandY,compact?19:23);
     for(const x of [90,w-90]){
       c.save();c.translate(x,brandY-(compact?7:9));
       if(compact)c.scale(.72,.72);
       c.fill(new Path2D('M0 -20 Q2 -2 17 0 Q2 2 0 20 Q-2 2 -17 0 Q-2 -2 0 -20'));c.restore();
     }
-    const title=compact?37:roomy?62:50;
-    const titleY=compact?110:split?149:roomy?157:136;
+    const divider=compact?82:roomy?109:99;
+    const scale=compact ? 0.42 : roomy ? 0.78 : 0.6;
+    line(85,divider,m-46,divider);
+    line(m+46,divider,w-85,divider);
+    c.save();c.translate(m,divider);c.scale(scale,scale);
+    c.fill(new Path2D(val('Theme')==='Red Flags'?'M-18 -22 L20 -22 L9 -10 L20 1 L-14 1 L-14 21 L-18 21 Z':'M0 20 C-52 -13 -14 -34 0 -14 C14 -34 52 -13 0 20'));c.restore();
+    const title=compact?32:roomy?51:42;
+    const titleY=compact?121:roomy?171:151;
     type(val('Theme'),m,titleY,title,'italic Georgia',368);
-    line(68,titleY-14,m-196,titleY-14);
-    line(m+196,titleY-14,w-68,titleY-14);
-    const meta=titleY+(roomy?52:compact?32:43);
+    const meta=titleY+(roomy?43:compact?28:38);
     type((val('Pages')||'_____')+' pages     |     '+(val('Series')||'____________'),m,meta,roomy?34:compact?24:29,'bold Arial',w-134);
-    const header=meta+(roomy?45:compact?29:38);
+    const header=meta+(roomy?40:compact?26:34);
     type('C O N T E N T   N O T E S',m,header,compact?19:22);
     const size=compact?22:roomy?29:26;
     const step=size+(split?4:compact?6:8), count=room>=335?3:2;
