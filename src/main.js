@@ -395,6 +395,21 @@ els.labelTextSize.addEventListener('change',()=>{
  setNameFontSize(typography.name);
 });
 updateSizeOutputs();
+// Prefill a single book for review only. Never connect or print from a link.
+function prefillBookLabel() {
+ const params = new URLSearchParams(location.search);
+ const name = params.get('book')?.trim();
+ const sku = params.get('sku')?.trim();
+ const price = params.get('price');
+ if (!name || name.length > 150 || !/^[A-Za-z0-9_-]{1,32}$/.test(sku || '') ||
+     !/^\d{1,5}(\.\d{1,2})?$/.test(price || '')) return;
+ els.rectStyle.value = 'book';
+ loadRectangle({omnibus:true, name, sku, price,
+  author:(params.get('author') || '').slice(0,100),
+  variation:(params.get('format') || '').slice(0,80)});
+ els.qty.value = '1';
+}
+prefillBookLabel();
 setNameFontSize(presets()[els.labelTextSize.value].name);
 setStatus('Preview ready. Connect DYMO 550 to print.');
 if(!navigator.usb){setStatus('Chrome WebUSB is unavailable. Open the hosted HTTPS site in Chrome on the Chromebook.');els.connect.disabled=true;}
