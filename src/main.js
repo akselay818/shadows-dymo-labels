@@ -572,7 +572,7 @@ function setupBlindDate() {
         </optgroup>
       </select>
       <p class="hint" id="bdGuide"></p>
-      <label for="bdTheme">Collection</label><select id="bdTheme"><option>Sweethearts</option><option>Red Flags</option></select>
+      <label for="bdTheme">Collection</label><select id="bdTheme"><option value="Sweethearts">Sweethearts · Romance</option><option value="Red Flags">Red Flags · Dark Romance</option><option value="Alibis">Alibis · Thriller</option></select>
       <div class="twocol"><div><label for="bdPages">Page count</label><input id="bdPages" inputmode="numeric" maxlength="4" placeholder="Write in"></div>
       <div><label for="bdSeries">Reading order</label><select id="bdSeries"><option value="">Write in</option><option>Standalone</option><option>Series</option><option>Book 1</option><option>Book 2</option><option>Book 3</option><option>Book 4+</option></select></div></div>
       <label for="bdNotes">Content notes</label><textarea id="bdNotes" rows="2" maxlength="156" placeholder="Leave blank for writing lines"></textarea>
@@ -611,6 +611,18 @@ function setupBlindDate() {
   };
   const wide = () => ['wide','trim'].includes(val('Layout'));
   const stock = () => layouts[val('Layout')][0];
+  function collectionMark(){
+    if(val('Theme')==='Alibis'){
+      c.beginPath();c.arc(-5,-5,13,0,Math.PI*2);
+      c.lineWidth=6;c.stroke();line(5,5,19,19,8);
+      return;
+    }
+    const flags=val('Theme')==='Red Flags';
+    c.fill(new Path2D(flags?'M-18 -22 L20 -22 L9 -10 L20 1 L-14 1 L-14 21 L-18 21 Z':'M0 20 C-52 -13 -14 -34 0 -14 C14 -34 52 -13 0 20'));
+  }
+  function collectionTitle(){
+    return el('Theme').selectedOptions[0].textContent;
+  }
   function sheet(){
     if(!wide())return art;
     const roll=document.createElement('canvas');
@@ -660,10 +672,10 @@ function setupBlindDate() {
     line(85,divider,m-46,divider);
     line(m+46,divider,w-85,divider);
     c.save();c.translate(m,divider);c.scale(scale,scale);
-    c.fill(new Path2D(val('Theme')==='Red Flags'?'M-18 -22 L20 -22 L9 -10 L20 1 L-14 1 L-14 21 L-18 21 Z':'M0 20 C-52 -13 -14 -34 0 -14 C14 -34 52 -13 0 20'));c.restore();
+    collectionMark();c.restore();
     const title=compact?32:roomy?51:42;
     const titleY=compact?121:roomy?171:151;
-    type(val('Theme'),m,titleY,title,'italic Georgia',368);
+    type(collectionTitle(),m,titleY,title,'italic Georgia',w-135);
     const meta=titleY+(roomy?43:compact?28:38);
     type((val('Pages')||'_____')+' pages     |     '+(val('Series')||'____________'),m,meta,roomy?34:compact?24:29,'bold Arial',w-134);
     const header=meta+(roomy?40:compact?26:34);
@@ -721,7 +733,6 @@ function setupBlindDate() {
     c.fillStyle=c.strokeStyle='black';
     c.lineWidth=4;c.strokeRect(36,36,740,1146);
     c.lineWidth=2;c.strokeRect(47,47,718,1124);
-    const flags=val('Theme')==='Red Flags';
     for(const x of [90,722]){
       for(const y of [92,1126]){
         c.save();c.translate(x,y);
@@ -731,9 +742,9 @@ function setupBlindDate() {
     type('S H A D O W S   &   S W E E T H E A R T S',406,101,23);
     line(127,151,348,151);line(464,151,685,151);
     c.save();c.translate(406,151);
-    c.fill(new Path2D(flags?'M-18 -22 L20 -22 L9 -10 L20 1 L-14 1 L-14 21 L-18 21 Z':'M0 20 C-52 -13 -14 -34 0 -14 C14 -34 52 -13 0 20'));c.restore();
+    collectionMark();c.restore();
     type(val('Theme'),406,248,84,'italic Georgia');
-    type('BLIND DATE WITH A BOOK',406,299,30);
+    type(collectionTitle().split(' · ')[1].toUpperCase()+'  •  BLIND DATE WITH A BOOK',406,299,28);
     line(92,334,720,334,4);
     type('P A G E S',230,386,24);type('R E A D I N G   O R D E R',562,386,22);
     line(381,356,381,464);
