@@ -572,7 +572,7 @@ function setupBlindDate() {
         </optgroup>
       </select>
       <p class="hint" id="bdGuide"></p>
-      <label for="bdTheme">Collection</label><select id="bdTheme"><option value="Sweethearts">Sweethearts · Romance</option><option value="Red Flags">Red Flags · Dark Romance</option><option value="Alibis">Alibis · Thriller</option></select>
+      <label for="bdTheme">Collection</label><select id="bdTheme"><option value="Sweethearts">Sweethearts · Romance</option><option value="Red Flags">Red Flags · Dark Romance</option><option value="Alibis">Alibis · Thriller</option><option value="Spellbound">Spellbound · Romantasy</option></select>
       <div class="twocol"><div><label for="bdPages">Page count</label><input id="bdPages" inputmode="numeric" maxlength="4" placeholder="Write in"></div>
       <div><label for="bdSeries">Reading order</label><select id="bdSeries"><option value="">Write in</option><option>Standalone</option><option>Series</option><option>Book 1</option><option>Book 2</option><option>Book 3</option><option>Book 4+</option></select></div></div>
       <label for="bdNotes">Content notes</label><textarea id="bdNotes" rows="2" maxlength="156" placeholder="Leave blank for writing lines"></textarea>
@@ -612,6 +612,10 @@ function setupBlindDate() {
   const wide = () => ['wide','trim'].includes(val('Layout'));
   const stock = () => layouts[val('Layout')][0];
   function collectionMark(){
+    if(val('Theme')==='Spellbound'){
+      c.fill(new Path2D('M7 -21 A22 22 0 1 0 21 10 A19 19 0 0 1 7 -21 Z M12 -16 L15 -9 L22 -6 L15 -3 L12 4 L9 -3 L2 -6 L9 -9 Z'));
+      return;
+    }
     if(val('Theme')==='Alibis'){
       c.beginPath();c.arc(-5,-5,13,0,Math.PI*2);
       c.lineWidth=6;c.stroke();line(5,5,19,19,8);
