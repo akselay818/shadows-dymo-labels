@@ -528,3 +528,164 @@ b.batchPrint.addEventListener('click',async()=>{
 initializeBatch();
 
 document.addEventListener('queue-ready',updateBatchControls);
+
+// Blind Date wrapper backs use shipping stock via Chrome, independent of DYMO and postage.
+function setupBlindDate() {
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.textContent = 'Blind Date · 4 × 6';
+  open.setAttribute('aria-haspopup','dialog');
+  document.getElementById('formats').append(open);
+  const box = document.createElement('dialog');
+  box.id = 'blindDate';
+  box.setAttribute('aria-labelledby','bdHeading');
+  box.innerHTML = `
+    <style>
+      #blindDate{width:min(940px,96vw);max-height:94dvh;border:1px solid #c2a460;border-radius:16px;color:#1a2d42;padding:clamp(14px,3vw,30px)}
+      #blindDate::backdrop{background:#121521a8}
+      #blindDate .bdGrid{display:grid;grid-template-columns:1fr minmax(290px,42%);gap:26px}
+      #blindDate select,#blindDate textarea{width:100%;border:1px solid #c5c9cc;background:white;border-radius:7px;font:inherit;color:inherit;padding:10px}
+      #blindDate .outline{margin:0}
+      #blindDate .hint{margin:7px 0}
+      #blindDate h2{margin:5px 0 12px}
+      #blindDate .proof{background:#f5f2ea;padding:14px;border-radius:10px;align-self:start}
+      #blindDate [role=alert]{color:#88192a;font-weight:600}
+      @media(max-width:710px){#blindDate .bdGrid{grid-template-columns:minmax(0,1fr)}}
+    </style>
+    <button type="button" class="outline" style="float:right" id="bdClose">Close</button>
+    <div class="eyebrow">SHADOWS &amp; SWEETHEARTS</div>
+    <h2 id="bdHeading">Blind Date with a Book</h2>
+    <div class="bdGrid"><div>
+      <p class="hint">Wrapper back · 4 × 6 in shipping labels. Keep the clues, spice rating and price on the belly band.</p>
+      <label for="bdTheme">Collection</label><select id="bdTheme"><option>Sweethearts</option><option>Red Flags</option></select>
+      <div class="twocol"><div><label for="bdPages">Page count</label><input id="bdPages" inputmode="numeric" maxlength="4" placeholder="Write in"></div>
+      <div><label for="bdSeries">Reading order</label><select id="bdSeries"><option value="">Write in</option><option>Standalone</option><option>Series</option><option>Book 1</option><option>Book 2</option><option>Book 3</option><option>Book 4+</option></select></div></div>
+      <label for="bdNotes">Content notes</label><textarea id="bdNotes" rows="2" maxlength="156" placeholder="Leave blank for writing lines"></textarea>
+      <label for="bdCode">Barcode · SKU or ISBN (optional)</label>
+      <input id="bdCode" maxlength="32" placeholder="Scan or type a code" autocomplete="off">
+      <button id="bdUse" class="outline" type="button" hidden>Use selected inventory code</button>
+      <p class="hint">A searchable ISBN can reveal the title. Use a mystery SKU if you have one. A blank code leaves space for a sticker.</p>
+      <div class="buttons"><button id="bdPrint" class="accent">Print 4 × 6</button><button id="bdPDF">Save PDF</button><button id="bdClear" class="outline">Clear book</button></div>
+      <p role="alert" id="bdError"></p>
+      <p class="hint">Choose your shipping printer, 4 × 6 portrait, 100% scale, no margins or headers. Set copies in the print dialog. The QR opens the bookstore.</p>
+    </div><div class="proof"><canvas width="812" height="1218" aria-label="Thermal back label preview"></canvas></div></div>`;
+  document.body.append(box);
+  const el = key => box.querySelector('#bd'+key);
+  const art = box.querySelector('canvas'), c = art.getContext('2d');
+  const val = key => el(key).value.trim();
+  // Static QR, error correction M, https://store.shadowsandsweethearts.com/
+  const qr = '11111110000000110111001111111/10000010010011011010101000001/10111010001010110110001011101/10111010011110100011001011101/10111010001000110010001011101/10000010100100011011001000001/11111110101010101010101111111/00000000010000101101000000000/10010110101001100000110100000/10101101110100001110111001001/00001110100011000111010001110/10011101001111011010000000110/00000110110101100100001101011/10000101001001000111110000000/01011011011111101000110001111/01000000110001100110111011010/10001011110001101100110000010/00110101110000101000001101001/10101010110001000000101010011/00010000011011011110100000011/10110111010110101000111110100/00000000110101001101100010111/11111110001001101000101010010/10000010101011011010100011110/10111010010110101100111110000/10111010110100100111001011110/10111010001000101100000011101/10000010011011110101111010010/11111110111000010100100010010'.split('/');
+  function line(x,y,u,v,w=2){
+    c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
+  }
+  function type(t,x,y,size,face='bold Arial',max=680){
+    const [style,...family]=face.split(' ');
+    c.font=style+' '+size+'px '+family.join(' ');
+    c.textAlign='center';c.fillText(t,x,y,max);
+  }
+  function draw(){
+    c.fillStyle='white';c.fillRect(0,0,812,1218);
+    c.fillStyle=c.strokeStyle='black';
+    c.lineWidth=4;c.strokeRect(36,36,740,1146);
+    c.lineWidth=2;c.strokeRect(47,47,718,1124);
+    const flags=val('Theme')==='Red Flags';
+    for(const x of [90,722]){
+      for(const y of [92,1126]){
+        c.save();c.translate(x,y);
+        c.fill(new Path2D('M0 -20 Q2 -2 17 0 Q2 2 0 20 Q-2 2 -17 0 Q-2 -2 0 -20'));c.restore();
+      }
+    }
+    type('S H A D O W S   &   S W E E T H E A R T S',406,101,23);
+    line(127,151,348,151);line(464,151,685,151);
+    c.save();c.translate(406,151);
+    c.fill(new Path2D(flags?'M-18 -22 L20 -22 L9 -10 L20 1 L-14 1 L-14 21 L-18 21 Z':'M0 20 C-52 -13 -14 -34 0 -14 C14 -34 52 -13 0 20'));c.restore();
+    type(val('Theme'),406,248,84,'italic Georgia');
+    type('BLIND DATE WITH A BOOK',406,299,30);
+    line(92,334,720,334,4);
+    type('P A G E S',230,386,24);type('R E A D I N G   O R D E R',562,386,22);
+    line(381,356,381,464);
+    if(val('Pages'))type(val('Pages'),230,451,46,'normal Georgia',224);else line(142,449,318,449);
+    if(val('Series'))type(val('Series'),562,451,42,'normal Georgia',300);else line(431,449,692,449);
+    line(92,487,720,487,4);
+    type('C O N T E N T   N O T E S',406,543,25);
+    const notes=val('Notes'), lines=[];
+    let error='';
+    c.font='30px Arial';
+    for(const para of notes.split('\n')){
+      let row='';
+      for(const word of para.trim().split(/\s+/)){
+        const next=row?row+' '+word:word;
+        if(c.measureText(next).width>610){lines.push(row);row=word;}else row=next;
+      }
+      lines.push(row);
+    }
+    if(!notes)for(let i=0;i<3;i++)line(105,599+48*i,707,599+48*i);
+    else if(lines.length>3||lines.some(l=>c.measureText(l).width>610))error='Shorten the content notes to fit three lines.';
+    else lines.forEach((l,i)=>type(l,406,600+47*i,30,'normal Arial'));
+    const code=val('Code');
+    if(code){
+      try{
+        if(!/^[ -~]+$/.test(code))throw Error();
+        const bars=document.createElement('canvas');
+        const encode=w=>JsBarcode(bars,code,{format:'CODE128',displayValue:false,width:w,height:115,margin:0});
+        encode(2);
+        if(bars.width>612)throw Error();
+        if(bars.width<=408)encode(3);
+        c.drawImage(bars,Math.floor((812-bars.width)/2),743);
+        type(code,406,897,27,'normal monospace',615);
+      }catch{error='Use a shorter Code 128 value with standard letters, digits or punctuation.';}
+    }else{
+      c.setLineDash([8,8]);c.lineWidth=2;c.strokeRect(152,729,508,183);c.setLineDash([]);
+    }
+    line(92,937,720,937,3);
+    qr.forEach((row,y)=>[...row].forEach((bit,x)=>{if(bit==='1')c.fillRect(116+x*6,967+y*6,6,6);}));
+    type('Thank you for shopping indie!',519,1011,33,'italic Georgia',408);
+    type('shadowsandsweethearts.com',519,1066,27,'bold Arial',406);
+    type('IG  @shadows_sweethearts',519,1112,26,'normal Arial',394);
+    if(val('Pages')&&!/^[1-9]\d{0,3}$/.test(val('Pages')))error='Enter a page count from 1 to 9999 or leave it blank.';
+    el('Error').textContent=error;
+    el('Print').disabled=el('PDF').disabled=!!error;
+    return !error;
+  }
+  open.onclick=()=>{
+    el('Use').hidden=!visibleSquareRows[sq.squareItem.selectedIndex]?.sku;
+    draw();box.showModal();
+  };
+  el('Close').onclick=()=>box.close();
+  el('Use').onclick=()=>{el('Code').value=visibleSquareRows[sq.squareItem.selectedIndex]?.sku||'';draw();};
+  el('Clear').onclick=()=>{for(const key of ['Pages','Series','Notes','Code'])el(key).value='';draw();};
+  box.addEventListener('input',draw);
+  el('PDF').onclick=async()=>{
+    if(!draw())return;
+    const png=art.toDataURL(), theme=val('Theme');
+    try{
+      const {PDFDocument}=await import('pdf-lib');
+      const pdf=await PDFDocument.create();
+      pdf.addPage([288,432]).drawImage(await pdf.embedPng(png),{x:0,y:0,width:288,height:432});
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([await pdf.save()],{type:'application/pdf'}));
+      a.download=theme.replace(' ','-')+'-4x6.pdf';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    }catch{el('Error').textContent='PDF unavailable. Use Print and choose Save as PDF.';}
+  };
+  // Isolate page geometry from existing product and postage print styles.
+  let frame;
+  el('Print').onclick=()=>{
+    if(!draw())return;
+    frame?.remove();
+    frame=document.createElement('iframe');
+    frame.style.cssText='position:fixed;left:-200vw;top:0;width:4in;height:6in;border:none';
+    frame.title='Print wrapper back';
+    box.append(frame);
+    const doc=frame.contentDocument;
+    const style=doc.createElement('style');
+    style.textContent='@page{size:4in 6in;margin:0}html,body{margin:0;padding:0}canvas{width:4in;height:6in;display:block}';
+    doc.head.append(style);
+    const paper=doc.createElement('canvas');
+    paper.width=art.width;paper.height=art.height;
+    paper.getContext('2d').drawImage(art,0,0);doc.body.append(paper);
+    frame.contentWindow.print();
+  };
+  if(location.hash==='#blind-date')open.click();
+}
+setupBlindDate();
