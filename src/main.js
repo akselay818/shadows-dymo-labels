@@ -556,7 +556,22 @@ function setupBlindDate() {
     <div class="eyebrow">SHADOWS &amp; SWEETHEARTS</div>
     <h2 id="bdHeading">Blind Date with a Book</h2>
     <div class="bdGrid"><div>
-      <p class="hint">Wrapper back · 4 × 6 in shipping labels. Keep the clues, spice rating and price on the belly band.</p>
+      <p class="hint">Keep the clues, spice rating and price on the belly band.</p>
+      <label for="bdLayout">Wrapper label layout</label>
+      <select id="bdLayout">
+        <optgroup label="4 × 6 shipping labels">
+          <option value="original">4 × 6 · Original portrait</option>
+          <option value="wide">6 × 4 · Landscape</option>
+          <option value="trim">5 × 3 · Trim to fit</option>
+          <option value="split">Two 4 × 2 labels · Cut apart</option>
+          <option value="center6">4 × 6 · Centered band</option>
+        </optgroup>
+        <optgroup label="Longer labels">
+          <option value="center7">4 × 7 · Centered band</option>
+          <option value="center8">4 × 8 · Centered band</option>
+        </optgroup>
+      </select>
+      <p class="hint" id="bdGuide"></p>
       <label for="bdTheme">Collection</label><select id="bdTheme"><option>Sweethearts</option><option>Red Flags</option></select>
       <div class="twocol"><div><label for="bdPages">Page count</label><input id="bdPages" inputmode="numeric" maxlength="4" placeholder="Write in"></div>
       <div><label for="bdSeries">Reading order</label><select id="bdSeries"><option value="">Write in</option><option>Standalone</option><option>Series</option><option>Book 1</option><option>Book 2</option><option>Book 3</option><option>Book 4+</option></select></div></div>
@@ -567,7 +582,7 @@ function setupBlindDate() {
       <p class="hint">A searchable ISBN can reveal the title. Use a mystery SKU if you have one. A blank code leaves space for a sticker.</p>
       <div class="buttons"><button id="bdPrint" class="accent">Print 4 × 6</button><button id="bdPDF">Save PDF</button><button id="bdClear" class="outline">Clear book</button></div>
       <p role="alert" id="bdError"></p>
-      <p class="hint">Choose your shipping printer, 4 × 6 portrait, 100% scale, no margins or headers. Set copies in the print dialog. The QR opens the bookstore.</p>
+      <p id="bdPaper" class="hint"></p>
     </div><div class="proof"><canvas width="812" height="1218" aria-label="Thermal back label preview"></canvas></div></div>`;
   document.body.append(box);
   const el = key => box.querySelector('#bd'+key);
@@ -583,7 +598,114 @@ function setupBlindDate() {
     c.font=style+' '+size+'px '+family.join(' ');
     c.textAlign='center';c.fillText(t,x,y,max);
   }
+  // The preview is upright. Turn wide designs only at print/export time
+  // so the printer always receives a four-inch-wide sheet at 203 dpi.
+  const layouts = {
+    original:[6,'Original portrait · Keep the clues, spice and price on the band.'],
+    wide:[6,'Place below the band on a 6-inch-wide book. Rotate the printed sheet to read it.'],
+    trim:[6,'Cut along the dashed outline for a 5 × 3 label. Rotate it and place below the band.'],
+    split:[6,'Cut on both dashed lines. Place the top and bottom pieces on either side of the band. Discard the middle strip.'],
+    center6:[6,'Compact · 1¼ in above and below the band. Keep notes short.'],
+    center7:[7,'Roomy · 1¾ in above and below the band. Requires 4 × 7 stock.'],
+    center8:[8,'Extra room · 2¼ in above and below the band. Requires 4 × 8 stock.']
+  };
+  const wide = () => ['wide','trim'].includes(val('Layout'));
+  const stock = () => layouts[val('Layout')][0];
+  function sheet(){
+    if(!wide())return art;
+    const roll=document.createElement('canvas');
+    roll.width=art.height;roll.height=art.width;
+    const ctx=roll.getContext('2d');
+    ctx.translate(roll.width,0);ctx.rotate(Math.PI/2);ctx.drawImage(art,0,0);
+    return roll;
+  }
   function draw(){
+    const mode=val('Layout'), length=stock();
+    art.width=wide()?1218:812;
+    art.height=wide()?812:length*203;
+    el('Guide').textContent=layouts[mode][1]+(mode.startsWith('center')?' Center a 3½ in band over the blank middle.':'');
+    el('Print').textContent='Print 4 × '+length;
+    el('Paper').textContent='Choose 4 × '+length+' in portrait stock, 100% scale, no margins or headers.'+(wide()?' The artwork prints sideways automatically.':'')+' The QR opens the bookstore.';
+    if(mode==='original')return original();
+    let error='';
+    c.fillStyle='white';c.fillRect(0,0,art.width,art.height);
+    c.fillStyle=c.strokeStyle='black';
+    const split=mode==='split',trim=mode==='trim';
+    const w=trim?1015:art.width,h=trim?609:art.height,m=w/2;
+    if(trim)c.translate(101,101);
+    c.setLineDash([10,8]);
+    if(trim){c.lineWidth=2;c.strokeRect(0,0,w,h);}
+    if(split)for(const y of [406,812])line(32,y,w-32,y);
+    c.setLineDash([]);
+    function border(y,height){
+      for(const inset of [30,39]){
+        c.lineWidth=inset===30?4:2;
+        c.strokeRect(inset,y+inset,w-2*inset,height-2*inset);
+      }
+    }
+    if(split){border(0,406);border(812,406);}
+    else border(0,h);
+    // Reserve the full band plus clearance for small shifts in placement.
+    const room=wide()?Math.floor(h/2):split?392:Math.floor((h-711)/2);
+    const compact=room<280, roomy=room>=380;
+    const title=compact?40:roomy?62:50;
+    const titleY=compact?87:roomy?124:105;
+    type(val('Theme'),m,titleY,title,'italic Georgia',368);
+    line(68,titleY-14,m-196,titleY-14);
+    line(m+196,titleY-14,w-68,titleY-14);
+    const meta=titleY+(roomy?57:compact?35:45);
+    type((val('Pages')||'_____')+' pages     |     '+(val('Series')||'____________'),m,meta,roomy?34:compact?24:29,'bold Arial',w-134);
+    const header=meta+(roomy?52:compact?33:42);
+    type('C O N T E N T   N O T E S',m,header,compact?19:22);
+    const size=compact?22:roomy?29:26;
+    const step=size+8, count=room>=335?3:2;
+    const notes=val('Notes'), rows=[];
+    c.font=size+'px Arial';
+    const max=w-144;
+    for(const para of notes.split('\n')){
+      let row='';
+      for(const word of para.trim().split(/\s+/)){
+        const next=row?row+' '+word:word;
+        if(row&&c.measureText(next).width>max){rows.push(row);row=word;}
+        else row=next;
+      }
+      rows.push(row);
+    }
+    if(!notes)for(let i=1;i<=count;i++)line(85,header+i*step,w-85,header+i*step);
+    else if(rows.length>count||rows.some(r=>c.measureText(r).width>max))
+      error='Shorten the notes to fit '+count+' lines or choose a larger layout.';
+    else rows.forEach((row,i)=>type(row,m,header+step*(i+1),size,'normal Arial',max));
+    if(wide())line(66,room+8,w-66,room+8,3);
+    const unit=compact?4:roomy?6:5;
+    const qx=w-78-29*unit;
+    const y=h-room+(compact?26:roomy?38:31);
+    const x=Math.floor((qx+18)/2);
+    const limit=qx-136,code=val('Code');
+    qr.forEach((row,j)=>[...row].forEach((bit,i)=>{if(bit==='1')c.fillRect(qx+i*unit,y+j*unit,unit,unit);}));
+    if(code){
+      try{
+        if(!/^[ -~]+$/.test(code))throw Error();
+        const bars=document.createElement('canvas');
+        const encode=width=>JsBarcode(bars,code,{format:'CODE128',displayValue:false,width,height:29*unit-36,margin:0});
+        encode(2);
+        if(bars.width>limit)throw Error();
+        if(bars.width*1.5<=limit)encode(3);
+        c.drawImage(bars,Math.floor(x-bars.width/2),y);
+        type(code,x,y+29*unit-4,24,'normal monospace',limit);
+      }catch{error='Use a shorter SKU or switch to a wider layout for this barcode.';}
+    }else{
+      c.setLineDash([8,8]);c.lineWidth=2;c.strokeRect(x-limit/2,y,limit,29*unit);c.setLineDash([]);
+    }
+    const foot=y+29*unit;
+    if(room>=335)type('Thank you for shopping indie!',m,foot+44,28,'italic Georgia');
+    type('shadowsandsweethearts.com',m,foot+(room>=335?83:34),compact?22:27);
+    if(!compact)type('IG  @shadows_sweethearts',m,foot+(room>=335?119:69),23,'normal Arial');
+    if(val('Pages')&&!/^[1-9]\d{0,3}$/.test(val('Pages')))error='Enter a page count from 1 to 9999 or leave it blank.';
+    el('Error').textContent=error;
+    el('Print').disabled=el('PDF').disabled=!!error;
+    return !error;
+  }
+  function original(){
     c.fillStyle='white';c.fillRect(0,0,812,1218);
     c.fillStyle=c.strokeStyle='black';
     c.lineWidth=4;c.strokeRect(36,36,740,1146);
@@ -657,14 +779,14 @@ function setupBlindDate() {
   box.addEventListener('input',draw);
   el('PDF').onclick=async()=>{
     if(!draw())return;
-    const png=art.toDataURL(), theme=val('Theme');
+    const png=sheet().toDataURL(), theme=val('Theme'), length=stock(), mode=val('Layout');
     try{
       const {PDFDocument}=await import('pdf-lib');
       const pdf=await PDFDocument.create();
-      pdf.addPage([288,432]).drawImage(await pdf.embedPng(png),{x:0,y:0,width:288,height:432});
+      pdf.addPage([288,length*72]).drawImage(await pdf.embedPng(png),{x:0,y:0,width:288,height:length*72});
       const a=document.createElement('a');
       a.href=URL.createObjectURL(new Blob([await pdf.save()],{type:'application/pdf'}));
-      a.download=theme.replace(' ','-')+'-4x6.pdf';a.click();
+      a.download=theme.replace(' ','-')+ (mode==='original'?'-4x6':'-'+mode+'-4x'+length)+'.pdf';a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),60000);
     }catch{el('Error').textContent='PDF unavailable. Use Print and choose Save as PDF.';}
   };
@@ -672,18 +794,19 @@ function setupBlindDate() {
   let frame;
   el('Print').onclick=()=>{
     if(!draw())return;
+    const printArt=sheet(), length=stock();
     frame?.remove();
     frame=document.createElement('iframe');
-    frame.style.cssText='position:fixed;left:-200vw;top:0;width:4in;height:6in;border:none';
+    frame.style.cssText='position:fixed;left:-200vw;top:0;width:4in;height:'+length+'in;border:none';
     frame.title='Print wrapper back';
     box.append(frame);
     const doc=frame.contentDocument;
     const style=doc.createElement('style');
-    style.textContent='@page{size:4in 6in;margin:0}html,body{margin:0;padding:0}canvas{width:4in;height:6in;display:block}';
+    style.textContent='@page{size:4in '+length+'in;margin:0}html,body{margin:0;padding:0}canvas{width:4in;height:'+length+'in;display:block}';
     doc.head.append(style);
     const paper=doc.createElement('canvas');
-    paper.width=art.width;paper.height=art.height;
-    paper.getContext('2d').drawImage(art,0,0);doc.body.append(paper);
+    paper.width=printArt.width;paper.height=printArt.height;
+    paper.getContext('2d').drawImage(printArt,0,0);doc.body.append(paper);
     frame.contentWindow.print();
   };
   if(location.hash==='#blind-date')open.click();
