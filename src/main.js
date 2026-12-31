@@ -198,7 +198,9 @@ function labelTypography() {
 }
 
 function drawBook(name,sku,price,type,author,binding){
- const inset=12, width=W-2*inset;
+ // Compensate for rightward registration on the DYMO 30336 roll.
+ const inset=5, width=W-inset-54;
+ const center=Math.floor(inset+width/2);
  ctx.fillStyle='#000';
  ctx.textAlign='left';
  ctx.textBaseline='middle';
@@ -217,16 +219,16 @@ function drawBook(name,sku,price,type,author,binding){
  }
  if(size<16)throw Error('Shorten the title to fit the book label.');
  ctx.font='700 '+size+'px Arial';
- lines.forEach((part,i)=>ctx.fillText(part,inset,8+size*.54+i*size*1.12));
+ lines.forEach((part,i)=>ctx.fillText(part,inset,8+size*.54+i*size*1.12,width));
  els.nameFontActual.textContent='Printed title: '+size+' px · '+lines.length+' line'+(lines.length===1?'':'s')+' · full title fits';
  els.nameFontActual.style.color='';
  line(author,64,24);
  const bar=barcodeCanvas(sku,type.barcodeWidth,type.barcodeHeight);
- ctx.drawImage(bar.image,Math.floor((W-bar.image.width)/2),166-bar.image.height);
+ ctx.drawImage(bar.image,Math.max(0,Math.floor(center-bar.image.width/2)),166-bar.image.height);
  els.barcodeFit.textContent=bar.moduleWidth<type.barcodeWidth?'Narrower bars used to fit the full code.':'';
  ctx.textAlign='center';
  ctx.font=type.sku+'px Arial';
- ctx.fillText(sku,W/2,180,width);
+ ctx.fillText(sku,center,180,width);
  ctx.textAlign='left';
  ctx.font='700 '+type.price+'px Arial';
  ctx.fillText(price,inset,220,width);
