@@ -68,13 +68,55 @@ function renderLogo() {
   ctx.putImageData(image,0,0);
 }
 
-async function raster(bytes) {
+// Inspect the whole Letter page at 144 dpi. Require exactly one 4 x 6
+// frame, and blank margins. Reject receipts or ambiguous layouts instead
+// of guessing where to cut. Only PDF boxes change, never the postage scale.
+function findLabel(sheet, box) {
+  const {width:w, height:h} = sheet;
+  const pixels = sheet.getContext('2d').getImageData(0,0,w,h).data;
+  const ink = (x,y) => {
+    const i = 4*(y*w+x);
+    return Math.min(pixels[i],pixels[i+1],pixels[i+2]) < 225;
+  };
+  let left=w, top=h, right=-1, bottom=-1;
+  for (let y=0; y<h; y++) {
+    for (let x=0; x<w; x++) {
+      if (!ink(x,y)) continue;
+      if(x<left) left=x;
+      if(x>right) right=x;
+      if(y<top) top=y;
+      if(y>bottom) bottom=y;
+    }
+  }
+  const message = 'Could not isolate one 4 × 6 label. Use a Letter PDF with one upright, outlined label and blank margins, or a standalone 4 × 6 PDF.';
+  const width=right-left+1, height=bottom-top+1;
+  if (Math.abs(width-576)>2 || Math.abs(height-864)>2) throw Error(message);
+  // A border may be stroked just outside the label on all four sides.
+  function framed(length, sample) {
+    let count=0;
+    for(let i=0;i<length;i++) {
+      for(let j=0;j<4;j++) if(sample(i,j)){count++; break;}
+    }
+    return count >= length*0.9;
+  }
+  if (!framed(width,(i,j)=>ink(left+i,top+j)) ||
+      !framed(width,(i,j)=>ink(left+i,bottom-j)) ||
+      !framed(height,(i,j)=>ink(left+j,top+i)) ||
+      !framed(height,(i,j)=>ink(right-j,top+i))) throw Error(message);
+  const x = (left+right+1)/4 - 144;
+  const y = box.height - (top+bottom+1)/4 - 216;
+  return {x:box.x+Math.max(0,Math.min(box.width-288,x)),
+          y:box.y+Math.max(0,Math.min(box.height-432,y)),width:288,height:432};
+}
+
+async function raster(bytes, letter=false) {
   const task = getDocument({data:bytes.slice(),isEvalSupported:false,stopAtErrors:true});
   try {
     const doc = await task.promise;
     const page = await doc.getPage(1);
-    const viewport = page.getViewport({scale:300/72});
-    if (viewport.width>1202 || viewport.height>2102) throw Error('Check the paper size.');
+    const viewport = page.getViewport({scale:letter ? 2 : 300/72});
+    if (page.userUnit !== 1) throw Error('Export this PDF at actual size with standard PDF units.');
+    if (letter ? Math.max(viewport.width,viewport.height)>1585 : viewport.width>1202 || viewport.height>2102) throw Error('Check the paper size.');
     const sheet = document.createElement('canvas');
     sheet.width = Math.round(viewport.width);
     sheet.height = Math.round(viewport.height);
@@ -95,7 +137,7 @@ function showSheet(sheet, heading) {
 }
 
 function updateSave() {
-  save.disabled = !output || (placement.value !== 'extended' && !approved.checked);
+  save.disabled = !output || (!['extended','plain'].includes(placement.value) && !approved.checked);
 }
 
 async function refresh() {
@@ -109,12 +151,14 @@ async function refresh() {
   byId('shippingHeading').textContent = 'Logo preview';
   const position = placement.value;
   const extended = position === 'extended';
-  byId('confirmArea').hidden = extended;
+  const plain = position === 'plain';
+  byId('confirmArea').hidden = extended || plain;
+  byId('shippingInk').disabled = plain;
   const files = pending.slice();
   review.replaceChildren();
   byId('reviewPages').hidden=true;
   sheets=[];
-  save.textContent=files.length>1?'Download batch PDF':'Download branded PDF';
+  save.textContent=files.length>1?'Download batch PDF':plain?'Download 4 × 6 PDF':'Download branded PDF';
   let file;
 
   status('Preparing preview…');
@@ -126,7 +170,7 @@ async function refresh() {
     if(files.length>20||files.reduce((n,f)=>n+f.size,0)>40*1024*1024)throw Error('Choose up to 20 labels totaling 40 MB or less.');
     const combined=await PDFDocument.create();
     const fingerprints=new Set(), previews=[];
-    let result;
+    let result, extracted=0;
     for(file of files){
     if(current!==revision)return;
     status('Checking label '+(previews.length+1)+' of '+files.length+'…');
@@ -135,64 +179,87 @@ async function refresh() {
     const doc = await PDFDocument.load(bytes,{updateMetadata:false});
     if (doc.getPageCount() !== 1) throw Error('Export a single label per PDF.');
     const page = doc.getPage(0);
-    const box = page.getMediaBox();
+    let box = page.getMediaBox();
     const crop = page.getCropBox();
-    if (page.getRotation().angle || Math.abs(box.width-288)>0.25 || Math.abs(box.height-432)>0.25 ||
-        Object.keys(box).some(key=>box[key]!==crop[key]) || page.node.Annots()?.size()) {
-      throw Error('Choose an uncropped 4 × 6 inch portrait PDF without rotation.');
+    if (page.getRotation().angle) throw Error('Export an upright PDF without page rotation.');
+    if (page.node.Annots()?.size()) throw Error('Flatten annotations before importing the shipping label.');
+    if (Object.keys(box).some(key=>box[key]!==crop[key])) throw Error('This PDF has a separate crop area. Export the original at actual size.');
+    const matches=(w,h)=>Math.abs(box.width-w)<=0.25 && Math.abs(box.height-h)<=0.25;
+    const letter = matches(612,792) || matches(792,612);
+    let normalized = bytes;
+    if (letter) {
+      const scan=await raster(bytes,true);
+      if (current!==revision) return;
+      box=findLabel(scan,box);
+      scan.width=scan.height=0;
+      page.setMediaBox(box.x,box.y,288,432);
+      page.setCropBox(box.x,box.y,288,432);
+      normalized=await doc.save();
+      extracted++;
+    } else if (!matches(288,432)) {
+      throw Error('Use a 4 × 6 portrait PDF or US Letter (8½ × 11 or 11 × 8½) with one upright 4 × 6 label.');
     }
-    const original = await raster(bytes);
+    const original = await raster(normalized);
     if (current !== revision) return;
     if (original.width !== 1200 || original.height !== 1800) throw Error('Export a 4 × 6 inch label at actual size.');
     showSheet(original,'Original label');
     if(files.length>1){
       const pixels=original.getContext('2d').getImageData(0,0,1200,1800).data;
-      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',pixels));
+      // Ignore minor antialiasing differences between a full sheet and its standalone copy.
+      const ink = new Uint8Array(pixels.length/4);
+      for(let j=0,k=0; j<pixels.length; j+=4,k++) {
+        ink[k] = (pixels[j]*299+pixels[j+1]*587+pixels[j+2]*114 < 128000) ? 1 : 0;
+      }
+      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',ink));
       const key=hash.join('.');
       if(fingerprints.has(key))throw Error('Duplicate shipping label. Remove the duplicate and try again.');
       fingerprints.add(key);
     }
-    // Use PDF points. Extend the lower edge without moving any postal content.
-    const dots = 300/72;
-    function logoArea(width) {
-      const height = width * logo.height/logo.width;
-      if (extended) return {x:(box.width-width)/2, y:-(72+height)/2, width, height};
-      return {x:position === 'left' ? 15 : box.width-width-15, y:14, width, height};
+    let sheet=original;
+    result=normalized;
+    if (!plain) {
+      // Use PDF points. Extend the lower edge without moving any postal content.
+      const dots = 300/72;
+      function logoArea(width) {
+        const height = width * logo.height/logo.width;
+        if (extended) return {x:(box.width-width)/2, y:-(72+height)/2, width, height};
+        return {x:position === 'left' ? 15 : box.width-width-15, y:14, width, height};
+      }
+      function isClear({x,y,width,height}) {
+        // Leave a 1/8 inch buffer around the logo and exclude the outside frame.
+        const region = original.getContext('2d').getImageData(
+          Math.floor((x-9)*dots),Math.floor((box.height-height-y-9)*dots),
+          Math.ceil((width+18)*dots),Math.ceil((height+18)*dots));
+        return region.data.every(value => value >= 245);
+      }
+      let area = extended ? logoArea(76) : [94,76,60].map(logoArea).find(isClear);
+      // A low horizontal imprint fits the shallow footer on some USPS formats.
+      if (!area) {
+        const compact = {x:position === 'left' ? 15 : box.width-213, y:10, width:198, height:25, compact:true};
+        if (isClear(compact)) area = compact;
+      }
+      if (!area) throw Error('This area contains print. Try the other corner, choose No logo, or use 4 × 7 inch stock.');
+      const {x,y,width,height} = area;
+      if (extended) {
+        page.setMediaBox(box.x,box.y-72,box.width,box.height+72);
+        page.setCropBox(box.x,box.y-72,box.width,box.height+72);
+      }
+      const image = await doc.embedPng(logo.toDataURL());
+      page.drawImage(image,{x:box.x+x,y:box.y+y,width:area.compact ? height*logo.width/logo.height : width,height});
+      if (area.compact) {
+        const color = byId('shippingInk').value === 'color';
+        const title = await doc.embedFont(StandardFonts.TimesRomanBold);
+        const sub = await doc.embedFont(StandardFonts.HelveticaBold);
+        const line = (text,font,size,offset,ink) => page.drawText(text,{
+          font,size,x:box.x+x+117-font.widthOfTextAtSize(text,size)/2,
+          y:box.y+y+offset,color:color?ink:rgb(0,0,0)
+        });
+        line('Shadows & Sweethearts',title,14,12,rgb(.10,.18,.26));
+        line('THRILLER & ROMANCE BOOKSHOP',sub,7,2,rgb(.49,.13,.16));
+      }
+      result = await doc.save();
+      sheet = await raster(result);
     }
-    function isClear({x,y,width,height}) {
-      // Leave a 1/8 inch buffer around the logo and exclude the outside frame.
-      const region = original.getContext('2d').getImageData(
-        Math.floor((x-9)*dots),Math.floor((box.height-height-y-9)*dots),
-        Math.ceil((width+18)*dots),Math.ceil((height+18)*dots));
-      return region.data.every(value => value >= 245);
-    }
-    let area = extended ? logoArea(76) : [94,76,60].map(logoArea).find(isClear);
-    // A low horizontal imprint fits the shallow footer on some USPS formats.
-    if (!area) {
-      const compact = {x:position === 'left' ? 15 : box.width-213, y:9, width:198, height:25, compact:true};
-      if (isClear(compact)) area = compact;
-    }
-    if (!area) throw Error('This area contains print. Try the other corner or use 4 × 7 inch stock.');
-    const {x,y,width,height} = area;
-    if (extended) {
-      page.setMediaBox(box.x,box.y-72,box.width,box.height+72);
-      page.setCropBox(box.x,box.y-72,box.width,box.height+72);
-    }
-    const image = await doc.embedPng(logo.toDataURL());
-    page.drawImage(image,{x:box.x+x,y:box.y+y,width:area.compact ? height*logo.width/logo.height : width,height});
-    if (area.compact) {
-      const color = byId('shippingInk').value === 'color';
-      const title = await doc.embedFont(StandardFonts.TimesRomanBold);
-      const sub = await doc.embedFont(StandardFonts.HelveticaBold);
-      const line = (text,font,size,offset,ink) => page.drawText(text,{
-        font,size,x:box.x+x+117-font.widthOfTextAtSize(text,size)/2,
-        y:box.y+y+offset,color:color?ink:rgb(0,0,0)
-      });
-      line('Shadows & Sweethearts',title,14,12,rgb(.10,.18,.26));
-      line('THRILLER & ROMANCE BOOKSHOP',sub,7,2,rgb(.49,.13,.16));
-    }
-    result = await doc.save();
-    const sheet = await raster(result);
     if (current !== revision) return;
     previews.push(sheet);
     if(files.length>1){
@@ -207,8 +274,9 @@ async function refresh() {
     byId('reviewPages').hidden=files.length<2;
     reviewSheet();
     output = new Blob([result],{type:'application/pdf'});
-    status(extended?'The logo sits below the original 4 × 6 label. Print on 4 × 7 stock.':
-      'Review the logo placement and confirm your provider permits this area before downloading.');
+    const note = extracted ? 'Extracted '+extracted+' of '+files.length+' from Letter paper at actual size. ' : '';
+    status(note + (plain?'Review each label and print on 4 × 6 stock at 100%.':extended?'The logo sits below the original 4 × 6 label. Print on 4 × 7 stock.':
+      'Review the logo placement and confirm your provider permits this area before downloading.'));
     updateSave();
   } catch (error) {
     if (current === revision) status((file && files.length>1?file.name+' — ':'')+(error.message || 'Choose an unlocked shipping label PDF.'),true);
@@ -217,6 +285,10 @@ async function refresh() {
 
 export function startShipping(image) {
   artwork = image;
+  const label = document.querySelector('label[for="postage"]');
+  label.textContent = 'Shipping PDFs · 4 × 6 or US Letter';
+  fileInput.nextElementSibling.textContent = 'Mix both sizes in one batch. Use one upright 4 × 6 label per PDF. Letter sheets can be portrait or landscape with a single outlined label and blank margins. Up to 20 PDFs, 40 MB total. Check tracking numbers before printing. Files stay in this tab.';
+  placement.add(new Option('4 × 6 in · No logo','plain'));
   byId('addPDFs').onclick=()=>fileInput.click();
   fileInput.onchange=()=>{
     pending.push(...fileInput.files);
@@ -236,3 +308,4 @@ export function startShipping(image) {
   byId('saveShippingLogo').onclick = () => logo.toBlob(blob=>download(blob,'shadows-sweethearts-shipping-logo.png'));
   refresh();
 }
+
