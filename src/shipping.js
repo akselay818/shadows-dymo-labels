@@ -10,6 +10,8 @@ const approved = byId('approvedArea');
 const logo = byId('shippingLogo');
 const preview = byId('shippingPreview');
 const save = byId('saveShipping');
+const printShipping = document.createElement('button');
+let printFrame;
 let revision = 0;
 let output;
 const review=byId('reviewPage');
@@ -136,8 +138,47 @@ function showSheet(sheet, heading) {
   byId('shippingHeading').textContent = heading;
 }
 
+// Print the same 300 dpi sheets used for review, not the visible preview
+// (which shows one sheet at a time). Keep other editors and their @page
+// rules out of the print job. Reuse the canvases to bound memory for batches.
+function preparePrint() {
+  if (printFrame) return;
+  const inches = placement.value === 'extended' ? 7 : 6;
+  const frame = document.createElement('iframe');
+  frame.title = 'Shipping labels for printing';
+  frame.tabIndex = -1;
+  frame.setAttribute('aria-hidden','true');
+  frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:4in;height:'+inches+'in;border:0;pointer-events:none';
+  document.body.append(frame);
+  printFrame = frame;
+  const doc = frame.contentDocument;
+  doc.title = 'Shipping labels 4x'+inches;
+  const style = doc.createElement('style');
+  style.textContent = `
+    @page { size: 4in ${inches}in; margin: 0; }
+    html, body { margin: 0; padding: 0; width: 4in; line-height: 0; }
+    canvas { display: block; width: 4in; height: ${inches}in;
+      margin: 0; padding: 0; break-inside: avoid; print-color-adjust: exact;
+      -webkit-print-color-adjust: exact; }
+    canvas + canvas { page-break-before: always; break-before: page; }
+  `;
+  doc.head.append(style);
+  doc.body.append(...sheets);
+}
+
+function printLabels() {
+  if (!output || printShipping.disabled || !sheets.length) return;
+  try {
+    preparePrint();
+    printFrame.contentWindow.print();
+  } catch {
+    status('Could not open the print dialog. Download the PDF to print at actual size.',true);
+  }
+}
+
 function updateSave() {
   save.disabled = !output || (!['extended','plain'].includes(placement.value) && !approved.checked);
+  printShipping.disabled = save.disabled;
 }
 
 async function refresh() {
@@ -157,8 +198,11 @@ async function refresh() {
   const files = pending.slice();
   review.replaceChildren();
   byId('reviewPages').hidden=true;
+  printFrame?.remove();
+  printFrame = undefined;
   sheets=[];
-  save.textContent=files.length>1?'Download batch PDF':plain?'Download 4 × 6 PDF':'Download branded PDF';
+  printShipping.textContent = files.length>1 ? 'Print batch ('+files.length+')' : 'Print label';
+  save.textContent='Download PDF';
   let file;
 
   status('Preparing preview…');
@@ -276,7 +320,7 @@ async function refresh() {
     output = new Blob([result],{type:'application/pdf'});
     const note = extracted ? 'Extracted '+extracted+' of '+files.length+' from Letter paper at actual size. ' : '';
     status(note + (plain?'Review each label and print on 4 × 6 stock at 100%.':extended?'The logo sits below the original 4 × 6 label. Print on 4 × 7 stock.':
-      'Review the logo placement and confirm your provider permits this area before downloading.'));
+      'Review the logo placement and confirm your provider permits this area before printing or downloading.'));
     updateSave();
   } catch (error) {
     if (current === revision) status((file && files.length>1?file.name+' — ':'')+(error.message || 'Choose an unlocked shipping label PDF.'),true);
@@ -285,6 +329,15 @@ async function refresh() {
 
 export function startShipping(image) {
   artwork = image;
+  printShipping.type = 'button';
+  printShipping.id = 'printShipping';
+  printShipping.className = 'accent';
+  printShipping.disabled = true;
+  printShipping.onclick = printLabels;
+  save.className = 'outline';
+  save.before(printShipping);
+  save.parentElement.nextElementSibling.textContent =
+    'Print opens your browser’s print dialog. Choose matching 4 × 6 or 4 × 7 stock, 100% scale, no margins and one copy. Check the preview before printing.';
   const label = document.querySelector('label[for="postage"]');
   label.textContent = 'Shipping PDFs · 4 × 6 or US Letter';
   fileInput.nextElementSibling.textContent = 'Mix both sizes in one batch. Use one upright 4 × 6 label per PDF. Letter sheets can be portrait or landscape with a single outlined label and blank margins. Up to 20 PDFs, 40 MB total. Check tracking numbers before printing. Files stay in this tab.';
